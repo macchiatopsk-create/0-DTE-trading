@@ -2,8 +2,8 @@
  "open": {
   "date": "2026-11-30",
   "side": "call",
-  "mfe": 0.053,
-  "mfe_t": "10:05",
+  "mfe": 0.139,
+  "mfe_t": "10:20",
   "contracts": {
    "30": 1,
    "40": 2,
@@ -11,8 +11,8 @@
    "60": 4,
    "70": 5
   },
-  "mfe_prem": 5.9,
-  "mfe_prem_t": "10:05",
+  "mfe_prem": 15.2,
+  "mfe_prem_t": "10:20",
   "strike": 650.0,
   "premium": 5.12,
   "premium_q": 7.5,
@@ -30,7 +30,10 @@
   "vix_pct": 90.8,
   "vix_state": "LIVE",
   "pm_pos": 0.569,
-  "iv_m": 0.2675
+  "iv_m": 0.2675,
+  "tp1_prem": 5.9,
+  "tp1_prem_q": 6.35,
+  "tp1_time": "10:20"
  },
  "trades": [
   {
@@ -1584,12 +1587,12 @@
   "sgn": 1,
   "prev_close": 650.76,
   "open": 655.78,
-  "entry": 653.96,
+  "entry": 655.67,
   "target": 650.76,
-  "room": 0.489,
-  "cover": 0.36,
-  "r50": 654.87,
-  "cur": 653.96,
+  "room": 0.749,
+  "cover": 0.02,
+  "r50": 654.71,
+  "cur": 655.67,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1600,8 +1603,8 @@
     "ok": false,
     "over": false,
     "room": 0.806,
-    "vw_entry": 656.3,
-    "vw_room": 0.844
+    "vw_entry": 656.21,
+    "vw_room": 0.831
    },
    "15m": {
     "cover": -0.13,
@@ -1610,26 +1613,26 @@
     "ok": false,
     "over": false,
     "room": 0.864,
-    "vw_entry": 656.29,
-    "vw_room": 0.843
+    "vw_entry": 656.2,
+    "vw_room": 0.829
    },
    "1h": {
-    "cover": 0.36,
-    "entry": 653.96,
+    "cover": 0.02,
+    "entry": 655.67,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.489,
-    "vw_entry": null,
-    "vw_room": null
+    "room": 0.749,
+    "vw_entry": 655.2,
+    "vw_room": 0.678
    }
   },
-  "band_px": 656.57,
+  "band_px": 656.45,
   "band_t": "09:35",
-  "band_room": 0.885,
-  "mfe": 0.278,
+  "band_room": 0.867,
+  "mfe": 0.328,
   "mfe_t": "10:15",
-  "mfe_px": 653.96
+  "mfe_px": 653.63
  },
  "macro": {
   "date": "2026-11-30",
@@ -12851,7 +12854,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-11-30T10:15:16-05:00",
+ "last_poll": "2026-11-30T10:20:15-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -13368,7 +13371,7 @@
   },
   "live": {
    "d": "2026-11-30",
-   "at": "10:15",
+   "at": "10:20",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
