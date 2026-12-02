@@ -1582,8 +1582,8 @@
   },
   "2026-12-02": {
    "status": "WAIT_OPEN",
-   "bars": 4,
-   "at": "09:45"
+   "bars": 5,
+   "at": "09:50"
   }
  },
  "vix": {
@@ -1608,12 +1608,12 @@
   "sgn": -1,
   "prev_close": 670.01,
   "open": 665.44,
-  "entry": 665.07,
+  "entry": 668.45,
   "target": 670.01,
-  "room": 0.742,
-  "cover": -0.08,
-  "r50": 666.37,
-  "cur": 665.07,
+  "room": 0.233,
+  "cover": 0.66,
+  "r50": 666.95,
+  "cur": 668.45,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1638,22 +1638,22 @@
     "vw_room": 0.713
    },
    "1h": {
-    "cover": -0.08,
-    "entry": 665.07,
+    "cover": 0.66,
+    "entry": 668.45,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.742,
-    "vw_entry": 665.26,
-    "vw_room": 0.713
+    "room": 0.233,
+    "vw_entry": null,
+    "vw_room": null
    }
   },
   "band_px": 664.45,
   "band_t": "09:35",
   "band_room": 0.836,
-  "mfe": 0.279,
-  "mfe_t": "09:30",
-  "mfe_px": 667.3
+  "mfe": 0.452,
+  "mfe_t": "09:50",
+  "mfe_px": 668.45
  },
  "macro": {
   "date": "2026-12-02",
@@ -7334,48 +7334,7 @@
   "lvl": 19.860000610351562
  },
  "mom_track": {
-  "open": {
-   "date": "2026-12-02",
-   "tf": "mom",
-   "em": "vix",
-   "comb": null,
-   "dir": "숏",
-   "sgn": -1,
-   "gap": -0.681,
-   "cover": -0.09,
-   "vchg": 3.12,
-   "vlvl": 19.860000610351562,
-   "entry": 665.07,
-   "target": "러너",
-   "room": null,
-   "at": "09:45",
-   "found_at": "09:45",
-   "opt_side": "put",
-   "strike": 670.0,
-   "premium": 5.14,
-   "premium_q": 5.48,
-   "basis": "rt",
-   "spot_rt": 665.07,
-   "contracts": {
-    "30": 1,
-    "40": 2,
-    "50": 2,
-    "60": 2,
-    "70": 3
-   },
-   "prem_src": "실시간(모델가)",
-   "iv_m": 0.2284,
-   "or_stop": 667.3,
-   "ext": 665.0670776367188,
-   "mfe": 0.0,
-   "mfe_t": null,
-   "mfe_prem": 0.0,
-   "mfe_prem_t": "09:45",
-   "filled": false,
-   "fill_t": null,
-   "res": null,
-   "trail_px": 667.06
-  },
+  "open": null,
   "trades": [
    {
     "date": "2026-08-25",
@@ -8643,11 +8602,61 @@
     "model_pnl_pct": -27.0,
     "model_per_contract": -154.0,
     "price_src": "실가(로빈후드)"
+   },
+   {
+    "date": "2026-12-02",
+    "tf": "mom",
+    "em": "vix",
+    "comb": null,
+    "dir": "숏",
+    "sgn": -1,
+    "gap": -0.681,
+    "cover": -0.09,
+    "vchg": 3.12,
+    "vlvl": 19.860000610351562,
+    "entry": 665.07,
+    "target": "러너",
+    "room": null,
+    "at": "09:45",
+    "found_at": "09:45",
+    "opt_side": "put",
+    "strike": 670.0,
+    "premium": 5.14,
+    "premium_q": 5.48,
+    "basis": "rt",
+    "spot_rt": 665.07,
+    "contracts": {
+     "30": 1,
+     "40": 2,
+     "50": 2,
+     "60": 2,
+     "70": 3
+    },
+    "prem_src": "실시간(모델가)",
+    "iv_m": 0.2284,
+    "or_stop": 667.3,
+    "ext": 664.5850219726562,
+    "mfe": 0.0,
+    "mfe_t": null,
+    "mfe_prem": 0.0,
+    "mfe_prem_t": "09:45",
+    "filled": false,
+    "fill_t": null,
+    "res": "STOP(OR)",
+    "trail_px": 666.58,
+    "exit": 668.45,
+    "exit_at": "09:50",
+    "exit_premium": 2.38,
+    "pnl_pct": -53.6,
+    "per_contract": -276.0,
+    "ux": -0.508,
+    "exit_premium_q": 5.19,
+    "pnl_q": -5.3
    }
   ],
   "books": {
    "30": {
-    "cap": 3387.4,
+    "cap": 3111.4,
     "trades": [
      {
       "d": "2026-08-25",
@@ -8828,11 +8837,18 @@
       "usd": -141.79,
       "pct": -21.1,
       "res": "TRAIL"
+     },
+     {
+      "d": "2026-12-02",
+      "nc": 1,
+      "usd": -276.0,
+      "pct": -53.6,
+      "res": "STOP(OR)"
      }
     ]
    },
    "40": {
-    "cap": 2983.4,
+    "cap": 2431.4,
     "trades": [
      {
       "d": "2026-08-25",
@@ -9013,11 +9029,18 @@
       "usd": -141.79,
       "pct": -21.1,
       "res": "TRAIL"
+     },
+     {
+      "d": "2026-12-02",
+      "nc": 2,
+      "usd": -552.0,
+      "pct": -53.6,
+      "res": "STOP(OR)"
      }
     ]
    },
    "50": {
-    "cap": 2808.84,
+    "cap": 2256.84,
     "trades": [
      {
       "d": "2026-08-25",
@@ -9198,11 +9221,18 @@
       "usd": -283.58,
       "pct": -21.1,
       "res": "TRAIL"
+     },
+     {
+      "d": "2026-12-02",
+      "nc": 2,
+      "usd": -552.0,
+      "pct": -53.6,
+      "res": "STOP(OR)"
      }
     ]
    },
    "60": {
-    "cap": 2438.84,
+    "cap": 1886.84,
     "trades": [
      {
       "d": "2026-08-25",
@@ -9383,11 +9413,18 @@
       "usd": -283.58,
       "pct": -21.1,
       "res": "TRAIL"
+     },
+     {
+      "d": "2026-12-02",
+      "nc": 2,
+      "usd": -552.0,
+      "pct": -53.6,
+      "res": "STOP(OR)"
      }
     ]
    },
    "70": {
-    "cap": 2440.84,
+    "cap": 1612.84,
     "trades": [
      {
       "d": "2026-08-25",
@@ -9568,6 +9605,13 @@
       "usd": -283.58,
       "pct": -21.1,
       "res": "TRAIL"
+     },
+     {
+      "d": "2026-12-02",
+      "nc": 3,
+      "usd": -828.0,
+      "pct": -53.6,
+      "res": "STOP(OR)"
      }
     ]
    }
@@ -12975,7 +13019,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-02T09:45:15-05:00",
+ "last_poll": "2026-12-02T09:50:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -13547,7 +13591,7 @@
   },
   "live": {
    "d": "2026-12-02",
-   "at": "09:45",
+   "at": "09:50",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -13566,7 +13610,7 @@
      "ok": false,
      "wait": false,
      "why": "갭 -0.15% — 0.2~1.5% 밖",
-     "gap": -0.148,
+     "gap": -0.149,
      "cover": null,
      "rv": null
     }
