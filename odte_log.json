@@ -1583,12 +1583,12 @@
   "2026-12-02": {
    "status": "NO TRADE · 프리마켓 위치 0.46 <= 0.5 (롱 엣지 없음)",
    "score": -4,
-   "rsi": 28.6,
+   "rsi": 29.3,
    "direction": -1,
    "gap": -0.68,
-   "px": 662.31,
-   "vwap": 666.02,
-   "at": "10:25",
+   "px": 662.84,
+   "vwap": 665.96,
+   "at": "10:30",
    "vix_pct": 80.1,
    "vix_state": "LIVE",
    "pm_pos": 0.462
@@ -1610,18 +1610,18 @@
   "date": "2026-12-02",
   "orh": 667.3,
   "orl": 665.44,
-  "state": "WAIT",
+  "state": "LOW_COVER",
   "gap": -0.681,
   "dir": "롱",
   "sgn": -1,
   "prev_close": 670.01,
   "open": 665.44,
-  "entry": 662.31,
+  "entry": 662.84,
   "target": 670.01,
-  "room": 1.162,
-  "cover": -0.69,
+  "room": 1.082,
+  "cover": -0.57,
   "r50": 667.53,
-  "cur": 662.31,
+  "cur": 662.84,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1646,14 +1646,14 @@
     "vw_room": 0.713
    },
    "1h": {
-    "cover": -0.69,
-    "entry": 662.31,
-    "ready": false,
+    "cover": -0.57,
+    "entry": 662.84,
+    "ready": true,
     "ok": false,
     "over": false,
-    "room": 1.162,
-    "vw_entry": 666.02,
-    "vw_room": 0.598
+    "room": 1.082,
+    "vw_entry": 665.96,
+    "vw_room": 0.607
    }
   },
   "band_px": 664.45,
@@ -13027,7 +13027,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-02T10:25:16-05:00",
+ "last_poll": "2026-12-02T10:30:15-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -13599,7 +13599,7 @@
   },
   "live": {
    "d": "2026-12-02",
-   "at": "10:25",
+   "at": "10:30",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
