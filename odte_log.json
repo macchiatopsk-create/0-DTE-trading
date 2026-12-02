@@ -1582,8 +1582,8 @@
   },
   "2026-12-02": {
    "status": "WAIT_OPEN",
-   "bars": 2,
-   "at": "09:35"
+   "bars": 3,
+   "at": "09:40"
   }
  },
  "vix": {
@@ -1608,49 +1608,49 @@
   "sgn": -1,
   "prev_close": 670.01,
   "open": 665.44,
-  "entry": 665.0,
+  "entry": 663.78,
   "target": 670.01,
-  "room": 0.752,
-  "cover": -0.1,
+  "room": 0.938,
+  "cover": -0.36,
   "r50": 666.37,
-  "cur": 665.0,
+  "cur": 663.78,
   "filled": false,
   "trail": null,
   "tfs": {
    "5m": {
-    "cover": -0.1,
-    "entry": 665.0,
+    "cover": -0.38,
+    "entry": 663.73,
     "ready": true,
     "ok": false,
     "over": false,
-    "room": 0.752,
-    "vw_entry": 666.15,
-    "vw_room": 0.579
+    "room": 0.945,
+    "vw_entry": 665.33,
+    "vw_room": 0.703
    },
    "15m": {
-    "cover": -0.1,
-    "entry": 665.0,
+    "cover": -0.36,
+    "entry": 663.78,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.752,
-    "vw_entry": 666.15,
-    "vw_room": 0.579
+    "room": 0.938,
+    "vw_entry": 665.33,
+    "vw_room": 0.703
    },
    "1h": {
-    "cover": -0.1,
-    "entry": 665.0,
+    "cover": -0.36,
+    "entry": 663.78,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.752,
-    "vw_entry": 666.15,
-    "vw_room": 0.579
+    "room": 0.938,
+    "vw_entry": 665.33,
+    "vw_room": 0.703
    }
   },
-  "band_px": 666.15,
+  "band_px": 664.45,
   "band_t": "09:35",
-  "band_room": 0.579,
+  "band_room": 0.836,
   "mfe": 0.279,
   "mfe_t": "09:30",
   "mfe_px": 667.3
@@ -12933,7 +12933,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-02T09:35:16-05:00",
+ "last_poll": "2026-12-02T09:40:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -13479,7 +13479,7 @@
   },
   "live": {
    "d": "2026-12-02",
-   "at": "09:35",
+   "at": "09:40",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -13487,9 +13487,9 @@
      "wait": true,
      "why": "09:45 판정 대기",
      "gap": -0.682,
-     "cover": -0.1,
-     "rv": 0.436,
-     "entry": 665.0,
+     "cover": -0.36,
+     "rv": 0.542,
+     "entry": 663.78,
      "target": 670.01,
      "side": "call"
     },
