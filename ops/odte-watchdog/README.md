@@ -36,12 +36,12 @@ Codex 리뷰 세 차례(`pr64` 6건 → `pr64-recheck` 9건 → `pr64-recheck2` 
 |---|---|
 | 조회 실패(errors) / 원장 시각 모름 | alert (cron 응답 502) |
 | 원장 ≤ 7분 | wait |
-| 실행 목록 불완전(상태당 500건 초과) | alert |
+| 실행 목록 불완전(상태당 500건 초과, `total_count` 없음) | alert |
 | 미완료 실행 없음(모든 브랜치) | dispatch |
 | 시각 형식 이상 | alert |
 | 원장 ≤ 15분이고 어떤 실행/잡/단계 시각이 4분 안 | wait |
 | 취소 꺼짐 | alert |
-| 실행 여럿 / 다른 브랜치 / 재실행 시도 / 잡 정보 없음 / 1분 루프 진행 중 / 원장 ≤ 15분 / 15분 안 활동 흔적 | alert |
+| 실행 여럿 / 다른 브랜치 / 재실행 시도 / 잡 없음·단계 누락(러너 대기 queued 잡만 예외) / 1분 루프 진행 중 / 원장 ≤ 15분 / 15분 안 활동 흔적 | alert |
 | 그 외 (하나뿐인 main 첫 시도 실행이 15분 넘게 완전히 정지) | cancel |
 
 상태 수집: 원장 커밋 시각 → (7분 넘게 묵었을 때만) `odte.yml` 실행을 `status=requested→pending→waiting→queued→in_progress`
@@ -50,14 +50,14 @@ Codex 리뷰 세 차례(`pr64` 6건 → `pr64-recheck` 9건 → `pr64-recheck2` 
 
 변경(dispatch/cancel)이 필요해 보이면 DB 임대(`watchdog_try_lease`, 240초)를 잡고 상태를 **다시** 수집·판단한 뒤 그 결과만 실행.
 임대를 못 얻으면 아무것도 안 함. 핸들러 시작 후 90초가 지나면 GitHub 요청·변경을 하지 않는다(요청 1건 8초 제한).
-dispatch/cancel 실패, 알림 전송 실패는 502. 동작·경보는 `NTFY_TOPIC`으로 알림(중복 억제 없음 — 애매한 상태가 이어지면 매분 옴).
+dispatch/cancel 실패는 502. alert은 알림 채널이 없거나(`NTFY_TOPIC` 미설정) 전송이 실패해도 502(조용한 성공 금지). 동작·경보는 `NTFY_TOPIC`으로 알림(중복 억제 없음 — 애매한 상태가 이어지면 매분 옴).
 
 ## 시크릿·환경변수 (Supabase → Edge Functions → Secrets)
 
 - `GH_WATCHDOG_TOKEN`: fine-grained PAT (이 저장소만, Actions: Read and write). 없으면 503.
 - `WATCHDOG_CRON_SECRET`: 임의의 긴 랜덤 문자열. 같은 값을 Vault에 `watchdog_cron_secret`으로 저장
   (`select vault.create_secret('<값>', 'watchdog_cron_secret');`).
-- 선택: `NTFY_TOPIC`(알림), `WATCHDOG_ALLOW_CANCEL=1`(취소 허용 — 기본은 끔).
+- `NTFY_TOPIC`(알림 — 사실상 필수: 없으면 alert마다 502), `WATCHDOG_ALLOW_CANCEL=1`(취소 허용 — 기본은 끔).
 - `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`는 자동 제공.
 
 ## 배포 (오너가 직접 — 이 커밋만으로는 반영되지 않음)
@@ -89,4 +89,8 @@ GitHub·Supabase·ntfy·시계를 가짜로 돌려 실제 호출·대기 없음.
 
 - 1분 확인 루프는 원장을 안 바꾸고도 정상으로 오래 돌 수 있어, 포지션이 열린 동안 원장이 7분 넘게 그대로면 alert이 매분 온다
   (생존 신호가 없어서 취소 판단에서 제외). 근본 해결은 `odte.yml`이 확인마다 갱신하는 별도 심장박동 — 이 PR 범위 밖.
-- 휴장일 목록은 `index.ts`의 HOLIDAYS/EARLY — 2028년분은 연말에 추가.
+- **중복 dispatch 창(수용):** 방금 만들어져 아직 목록 API에 안 보이는 실행(chain·백업 예약이 몇 초 전에 만든 것)이 있으면
+  '실행 없음'으로 보고 dispatch할 수 있다. 같은 concurrency 그룹 `odte`에서 pending은 하나만 남으므로 실행이 둘로 늘지 않고 합쳐진다. 받아들임.
+- **취소 직전 재실행(취소 켰을 때만):** 수집 뒤·취소 요청 전 몇 초 사이에 그 실행이 끝나고 재실행되면, cancel API는 시도 번호를 받지 않으므로
+  새 시도가 취소될 수 있다. 그래서 취소는 기본 꺼짐.
+- 휴장일 목록은 `index.ts`의 HOLIDAYS/EARLY(2027년까지). **2028년 휴장일·조기 마감일은 2027년 말까지 추가해야 한다** — 없으면 2028 휴장일에도 장중으로 판단해 경보·발사가 난다.

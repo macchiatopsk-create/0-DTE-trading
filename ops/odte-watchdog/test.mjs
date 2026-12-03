@@ -118,6 +118,20 @@ const TABLE = [
     snap(20 * M, [], { ...ON, listComplete: false }), "alert"],
   ["recheck2 P2 다른 브랜치 슬롯", "feature 브랜치가 슬롯 점유 + main pending 10분, 원장 20분, 취소 허용 → alert",
     snap(20 * M, [stuck(5, { branch: "feature" }), R(6, "pending", { c: 10 * M, jobs: [] })], ON), "alert"],
+
+  // 898557ff 독립 검증
+  ["verify P2 잡·단계 누락", "잡 목록이 빈 배열 + 40분 정지, 취소 허용 → alert(1분 루프 확인 불가)",
+    snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [] })], ON), "alert"],
+  ["verify P2 잡·단계 누락", "잡에 steps 필드 없음 + 40분 정지, 취소 허용 → alert",
+    snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [{ status: "in_progress", created_at: ago(40 * M), started_at: ago(40 * M) }] })], ON), "alert"],
+  ["verify P2 잡·단계 누락", "in_progress 잡인데 steps 빈 배열 + 40분 정지 → alert",
+    snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [J({ c: 40 * M, steps: [] })] })], ON), "alert"],
+  ["verify P2 잡·단계 누락", "잡 둘 중 하나만 steps 누락 → alert",
+    snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [J({ c: 40 * M, steps: [S("python odte.py", "in_progress", 40 * M)] }), { status: "in_progress", created_at: ago(40 * M) }] })], ON), "alert"],
+  ["verify P2 잡·단계 누락", "러너 대기 queued 잡(단계 아직 없음) 40분 정지, 취소 허용 → cancel(본래 대상 상황)",
+    snap(20 * M, [R(4, "queued", { c: 40 * M, jobs: [J({ c: 40 * M, status: "queued", steps: [] })] })], ON), "cancel:4"],
+  ["verify P3 생성 직후 미반영", "막 생성돼 아직 목록에 안 보이는 실행 → 실행 없음으로 보여 dispatch(알려진 잔여, README 참고)",
+    snap(8 * M, []), "dispatch"],
 ];
 
 let pass = 0, fail = 0;
@@ -151,13 +165,13 @@ function world(o = {}) {
   W = { logAge: o.logAge === undefined ? 10 * M : o.logAge, runs: o.runs ?? [], calls: [], ntfy: [],
     lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, onLease: o.onLease, lat: o.lat ?? 0,
     dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false, cancelStatus: o.cancelStatus ?? 202,
-    fail: o.fail, onList: o.onList };
+    fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false, beforeCancel: o.beforeCancel };
 }
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   const method = init.method ?? "GET";
   clock += W.lat * 1000;
-  if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(String(init.body)); return new Response("ok"); }
+  if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(String(init.body)); return new Response("ok", { status: W.ntfyStatus }); }
   if (url.includes("/rest/v1/rpc/watchdog_try_lease")) {
     W.calls.push({ method, path: "LEASE" });
     if (W.onLease) W.onLease(W);
@@ -171,11 +185,11 @@ globalThis.fetch = async (url, init = {}) => {
   if ((m = path.match(/^\/actions\/workflows\/odte\.yml\/runs\?status=(\w+)&per_page=100&page=(\d+)$/))) {
     const [st, page] = [m[1], Number(m[2])];
     if (W.onList) W.onList(st, W);
-    const all = W.runs.filter((r) => r.status === st);
-    return json({ total_count: all.length, workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, ...r }) => r) });
+    const all = W.runs.filter((r) => r.status === st && !r.hidden); // hidden: 생성됐지만 아직 목록 API에 안 보임
+    return json({ ...(W.noTotal ? {} : { total_count: all.length }), workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, ...r }) => r) });
   }
   if ((m = path.match(/^\/actions\/runs\/(\d+)\/jobs/))) return json({ jobs: W.runs.find((r) => r.id === Number(m[1]))?.jobs ?? [] });
-  if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) return json({}, W.cancelStatus);
+  if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) { if (W.beforeCancel) W.beforeCancel(W); return json({}, W.cancelStatus); }
   if (path.endsWith("/dispatches")) {
     if (W.dispatchThrow) throw new TypeError("network down");
     return new Response(null, { status: W.dispatchStatus });
@@ -289,6 +303,31 @@ const H = [
   ["기본", "cancel 500 → 502", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 500 });
     eq((await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } })).status, 502, "status");
+  }],
+  ["verify P2 조용한 성공", "NTFY_TOPIC 미설정 + alert → 502(알림 채널 없음), 변경 없음", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    const r = await call({ envOver: { NTFY_TOPIC: undefined } });
+    eq(r.body.act, "alert", "act"); eq(r.status, 502, "status"); eq(r.body.notified, false, "notified"); eq(muts().length, 0, "muts");
+  }],
+  ["verify P2 조용한 성공", "ntfy 전송 500 + alert → 502", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], ntfyStatus: 500 });
+    const r = await call(); eq(r.body.act, "alert", "act"); eq(r.status, 502, "status");
+  }],
+  ["verify P3 total_count 없음", "목록 응답에 total_count 없음 → 목록 불완전 alert, dispatch 안 함", async () => {
+    world({ noTotal: true }); const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["verify P3 생성 직후 미반영", "생성됐지만 목록에 아직 안 보이는 실행 → dispatch 1회 나감(알려진 잔여: 같은 concurrency 그룹의 pending은 하나로 합쳐짐)", async () => {
+    world({ runs: [{ ...ghRun(1, "pending", { c: 1 }), hidden: true }] }); const r = await call();
+    eq(muts(), [DISPATCH], "muts"); eq(r.status, 200, "status");
+  }],
+  ["verify P3 취소 직전 재실행", "수집 뒤·취소 직전에 재실행 도착 → 취소 1건이 새 시도에 닿음(알려진 잔여: API가 시도 번호를 못 받음, 취소 기본 꺼짐)", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs[0].run_attempt = 2; } });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    eq(muts(), ["/actions/runs/1/cancel"], "muts"); eq(r.body.attempt, 1, "판단 시점 시도");
+  }],
+  ["verify P3 취소 직전 재실행", "같은 상황, 취소 꺼짐(기본) → 변경 없음", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs[0].run_attempt = 2; } });
+    await call(); eq(muts().length, 0, "muts");
   }],
 ];
 console.log("── 핸들러 테스트 ──");

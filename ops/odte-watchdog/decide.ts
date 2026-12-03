@@ -82,8 +82,13 @@ export function decide(s: Snapshot, now: number): Action {
   const r = runs[0];
   if (r.branch !== BRANCH) return { act: "alert", reason: `${mins}, 다른 브랜치 실행이 슬롯 점유: ${who}` };
   if (r.attempt !== 1) return { act: "alert", reason: `${mins}, 재실행 시도 중: ${who}` };
-  if (!r.jobs) return { act: "alert", reason: `${mins}, 잡 정보 없음: ${who}` };
-  if (r.jobs.some((j) => (j.steps ?? []).some((st) => st.status === "in_progress" && LOOP_STEP.test(st.name ?? "")))) {
+  // 잡·단계 정보가 온전해야 1분 루프 여부를 판단할 수 있다. 비었거나 빠졌으면 alert
+  //   (큐에서 러너를 기다리는 queued 잡만 단계가 비어 있어도 됨 — 아직 아무 단계도 돌지 않음)
+  if (!r.jobs || r.jobs.length === 0) return { act: "alert", reason: `${mins}, 잡 정보 없음: ${who}` };
+  if (r.jobs.some((j) => !Array.isArray(j.steps) || (j.steps.length === 0 && j.status !== "queued"))) {
+    return { act: "alert", reason: `${mins}, 단계 정보 없음: ${who}` };
+  }
+  if (r.jobs.some((j) => (j.steps as Step[]).some((st) => st.status === "in_progress" && LOOP_STEP.test(st.name ?? "")))) {
     return { act: "alert", reason: `${mins}, 1분 확인 루프 진행 중(생존 판단 불가): ${who}` };
   }
   if (age <= CANCEL_S) return { act: "alert", reason: `${mins}(15분 미만), 진척 없는 실행: ${who}` };
