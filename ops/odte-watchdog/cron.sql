@@ -4,7 +4,7 @@
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
--- 동시 실행 직렬화용 만료 임대
+-- 동시 실행 직렬화용 만료 임대 (함수는 120초 임대를 받고, 변경 요청은 임대 후 100초 안에서만 보냄)
 create table if not exists public.watchdog_lease(
   name text primary key,
   until timestamptz not null
