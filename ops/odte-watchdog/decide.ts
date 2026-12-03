@@ -1,0 +1,92 @@
+// odte-watchdog 판단부 — 입출력 없는 순수 함수 하나.
+// "지금 상태(snapshot) → 할 일 하나"만 정한다. GitHub·DB·시계 접근은 index.ts가 하고, 여기는 받은 값만 본다.
+// 원칙: 되돌릴 수 없는 동작(dispatch·cancel)은 애매함이 전혀 없을 때만. 조금이라도 애매하면 alert.
+//   - dispatch: 원장 7분 넘게 묵음 + 모든 브랜치에 odte.yml 미완료 실행이 하나도 없음 (concurrency 그룹 'odte'는 브랜치 공용)
+//   - cancel: 기본 꺼짐(allowCancel). 켜도 '하나뿐인 main 첫 시도 실행 + 실행·잡·단계 시각 전부 15분 넘음 + 원장 15분 넘게 묵음'일 때만
+//   - 한 번 호출에 한 동작. 취소 뒤 확인·재발사는 다음 분 호출이 상태를 새로 읽고 다시 판단한다.
+
+export type Step = { name?: string | null; status?: string | null; started_at?: string | null; completed_at?: string | null };
+export type Job = {
+  status?: string | null; created_at?: string | null; started_at?: string | null; completed_at?: string | null; steps?: Step[];
+};
+export type Run = {
+  id: number; attempt: number; branch: string; status: string;
+  created_at: string; run_started_at?: string | null; updated_at?: string | null;
+  jobs?: Job[]; // 잡 조회를 안 했거나 못 했으면 undefined
+};
+export type Snapshot = {
+  logAgeS: number | null;   // odte_log.json 마지막 커밋 나이(초). 모르면 null
+  runs: Run[];              // odte.yml 미완료 실행, 모든 브랜치
+  listComplete: boolean;    // 실행 목록을 빠짐없이 받았는가 (페이지 상한 초과·조회 실패면 false)
+  errors?: string[];        // 조회 실패 내역 — 하나라도 있으면 alert
+  allowCancel?: boolean;    // WATCHDOG_ALLOW_CANCEL=1
+};
+export type Action =
+  | { act: "wait"; reason: string }
+  | { act: "alert"; reason: string }
+  | { act: "dispatch"; reason: string }
+  | { act: "cancel"; runId: number; attempt: number; reason: string };
+
+export const STALE_S = 7 * 60;    // 원장이 이보다 묵으면 연쇄 끊김 의심
+export const CANCEL_S = 15 * 60;  // 취소는 원장·모든 시각이 이보다 묵었을 때만
+export const FRESH_S = 4 * 60;    // 이 안에 실행·잡·단계 시각이 있으면 '진행 중'으로 보고 (원장 15분까지) 기다림
+export const BRANCH = "main";
+const LOOP_STEP = /1분 확인 루프/; // 원장을 안 바꾸고도 정상으로 오래 도는 단계 — 생존 신호가 없어 절대 취소 판단에 쓰지 않음
+
+// 실행 하나의 모든 시각(실행·잡·단계). 형식이 깨진 값이 있으면 null (애매 → alert)
+function stamps(r: Run): number[] | null {
+  const xs: (string | null | undefined)[] = [r.created_at, r.run_started_at, r.updated_at];
+  for (const j of r.jobs ?? []) {
+    xs.push(j.created_at, j.started_at, j.completed_at);
+    for (const s of j.steps ?? []) xs.push(s.started_at, s.completed_at);
+  }
+  if (!r.created_at) return null;
+  const out: number[] = [];
+  for (const x of xs) {
+    if (x == null || x === "") continue;
+    const t = Date.parse(x);
+    if (!Number.isFinite(t)) return null;
+    out.push(t);
+  }
+  return out;
+}
+
+const label = (r: Run) => `#${r.id}(${r.branch},${r.status},시도${r.attempt})`;
+
+export function decide(s: Snapshot, now: number): Action {
+  if (s.errors && s.errors.length) return { act: "alert", reason: `조회 실패: ${s.errors.join("; ")}` };
+  const age = s.logAgeS;
+  if (age == null || !Number.isFinite(age)) return { act: "alert", reason: "원장 커밋 시각을 모름" };
+  if (age <= STALE_S) return { act: "wait", reason: `원장 ${Math.round(age)}초 전 갱신 — 정상` };
+  const mins = `원장 ${Math.round(age / 60)}분 묵음`;
+  if (!s.listComplete) return { act: "alert", reason: `${mins}, 실행 목록 불완전` };
+
+  const runs = s.runs;
+  if (runs.length === 0) return { act: "dispatch", reason: `${mins}, 미완료 odte.yml 실행 없음(모든 브랜치)` };
+
+  const all: number[] = [];
+  for (const r of runs) {
+    const xs = stamps(r);
+    if (!xs) return { act: "alert", reason: `${mins}, 실행 ${label(r)} 시각 형식 이상` };
+    all.push(...xs);
+  }
+  const newestAgo = now - Math.max(...all);
+  const who = runs.map(label).join(", ");
+
+  // 최근 진척이 있으면 원장 15분까지는 조용히 기다림 (막 발사된 실행·준비 중인 실행)
+  if (age <= CANCEL_S && newestAgo < FRESH_S * 1000) return { act: "wait", reason: `${mins}, 최근 진척 있음: ${who}` };
+  if (!s.allowCancel) return { act: "alert", reason: `${mins}, 미완료 실행 ${who} (취소 꺼짐)` };
+
+  // ── 취소: 아래를 모두 만족할 때만 ──
+  if (runs.length !== 1) return { act: "alert", reason: `${mins}, 미완료 실행 여럿: ${who}` };
+  const r = runs[0];
+  if (r.branch !== BRANCH) return { act: "alert", reason: `${mins}, 다른 브랜치 실행이 슬롯 점유: ${who}` };
+  if (r.attempt !== 1) return { act: "alert", reason: `${mins}, 재실행 시도 중: ${who}` };
+  if (!r.jobs) return { act: "alert", reason: `${mins}, 잡 정보 없음: ${who}` };
+  if (r.jobs.some((j) => (j.steps ?? []).some((st) => st.status === "in_progress" && LOOP_STEP.test(st.name ?? "")))) {
+    return { act: "alert", reason: `${mins}, 1분 확인 루프 진행 중(생존 판단 불가): ${who}` };
+  }
+  if (age <= CANCEL_S) return { act: "alert", reason: `${mins}(15분 미만), 진척 없는 실행: ${who}` };
+  if (newestAgo < CANCEL_S * 1000) return { act: "alert", reason: `${mins}, 15분 안에 활동 흔적: ${who}` };
+  return { act: "cancel", runId: r.id, attempt: r.attempt, reason: `${mins}, 실행 ${label(r)} 모든 시각 15분 넘게 정지` };
+}

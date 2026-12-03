@@ -1,236 +1,301 @@
-// odte-watchdog 회귀 테스트 (Node >= 22, 의존성 없음)
-// 실행: node ops/odte-watchdog/test.mjs   (스스로 --experimental-strip-types를 붙여 index.ts를 바로 불러옴)
-// Deno(env, serve)와 fetch(GitHub·PostgREST·ntfy)를 가짜로 바꾸고, 시계(Date.now)와 setTimeout을 가상 시간으로 돌린다(실제 대기 없음).
+// odte-watchdog 회귀 테스트 (Node 22.6+, 의존성 없음)
+// 실행: node ops/odte-watchdog/test.mjs
+//   ① decide() 시나리오 표 — 세 차례 Codex 리뷰가 재현한 경로를 행마다 출처와 함께 적음
+//   ② 핸들러 테스트 — Deno(env, serve)·fetch(GitHub·PostgREST·ntfy)·시계를 가짜로 돌림 (실제 네트워크·대기 없음)
+// TypeScript 불러오기: 22.18+는 기본 지원. 22.6~22.17은 --experimental-strip-types를 붙여 '한 번만' 자신을 다시 실행
+//   (환경변수로 재실행 여부를 표시 — process.features.typescript가 없는 22.6~22.9에서도 무한 재실행 안 함). 22.6 미만은 명확한 오류.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-if (!process.features?.typescript) {
-  const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", fileURLToPath(import.meta.url)], { stdio: "inherit" });
+const [MAJ, MIN] = process.versions.node.split(".").map(Number);
+if (MAJ < 22 || (MAJ === 22 && MIN < 6)) {
+  console.error(`Node ${process.versions.node}: TypeScript 타입 제거 기능이 없음 — Node 22.6 이상에서 실행하세요`);
+  process.exit(1);
+}
+// .ts를 ESM으로 확실히 읽히도록 package.json(type: module)이 있는 임시 폴더에 복사
+const here = dirname(fileURLToPath(import.meta.url));
+const tmp = mkdtempSync(join(tmpdir(), "odte-wd-"));
+writeFileSync(join(tmp, "package.json"), '{"type":"module"}');
+process.on("exit", () => { try { rmSync(tmp, { recursive: true, force: true }); } catch {} });
+for (const f of ["decide.ts", "index.ts"]) copyFileSync(join(here, f), join(tmp, f));
+const CHILD = "ODTE_WD_TEST_REEXEC";
+let D;
+try {
+  D = await import(pathToFileURL(join(tmp, "decide.ts")).href);
+} catch (e) {
+  if (e?.code !== "ERR_UNKNOWN_FILE_EXTENSION" || process.env[CHILD]) {
+    console.error(`decide.ts를 불러오지 못함 (Node ${process.versions.node}):`, e?.message ?? e);
+    process.exit(1);
+  }
+  const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", fileURLToPath(import.meta.url)],
+    { stdio: "inherit", env: { ...process.env, [CHILD]: "1" } });
   process.exit(r.status ?? 1);
 }
+const { decide } = D;
 
 // ── 가상 시간 ──
 const T0 = Date.parse("2026-12-02T15:00:00Z"); // 수요일 10:00 ET (장중)
+const realNow = Date.now;
 let clock = T0;
 Date.now = () => clock;
-globalThis.setTimeout = (f, ms = 0) => { clock += ms; Promise.resolve().then(f); return 0; };
-const ago = (s) => new Date(clock - s * 1000).toISOString();
+const ago = (s) => (s == null ? null : new Date(clock - s * 1000).toISOString());
+const M = 60; // 분 → 초
 
-// ── 가짜 Deno ──
+// 스냅숏용 실행·잡·단계 (시각은 '몇 초 전')
+const R = (id, status, { c = 30 * M, s, u, attempt = 1, branch = "main", jobs } = {}) => ({
+  id, attempt, branch, status, created_at: ago(c), run_started_at: ago(s ?? c), updated_at: ago(u ?? s ?? c), jobs,
+});
+const J = ({ c = 30 * M, s, done, status = "in_progress", steps = [] } = {}) =>
+  ({ status, created_at: ago(c), started_at: ago(s ?? c), completed_at: ago(done), steps });
+const S = (name, status, s, done) => ({ name, status, started_at: ago(s), completed_at: ago(done) });
+const snap = (logAgeS, runs = [], o = {}) => ({ logAgeS, runs, listComplete: true, errors: [], allowCancel: false, ...o });
+const ON = { allowCancel: true };
+// 30분째 멈춘 main 실행 (모든 시각 30분 전)
+const stuck = (id = 1, o = {}) => R(id, "in_progress", { jobs: [J({ steps: [S("python odte.py", "in_progress", 30 * M)] })], ...o });
+
+// ── ① decide() 시나리오 표 ──
+// src: 출처(리뷰 파일·지적) / want: 기대 동작 (cancel이면 runId까지)
+const TABLE = [
+  // 기본 규칙
+  ["기본", "원장 2분 전 갱신 → wait", snap(120), "wait"],
+  ["기본", "원장 시각 모름 → alert", snap(null), "alert"],
+  ["기본", "원장 7분 이하(경계 420초) → wait", snap(420, [], ON), "wait"],
+  ["기본", "원장 8분 묵음 + 미완료 실행 없음 → dispatch", snap(8 * M), "dispatch"],
+  ["기본", "취소 허용 + 하나뿐인 main 첫 시도 실행 전부 30분 정지 + 원장 20분 → cancel", snap(20 * M, [stuck(7)], ON), "cancel:7"],
+  ["기본", "같은 상황, 취소 꺼짐(기본값) → alert", snap(20 * M, [stuck(7)]), "alert"],
+  ["기본", "원장 10분(15분 미만) + 멈춘 실행, 취소 허용 → alert(취소 안 함)", snap(10 * M, [stuck()], ON), "alert"],
+  ["기본", "잡 정보 없음(조회 생략) + 취소 허용 → alert", snap(20 * M, [R(1, "in_progress")], ON), "alert"],
+  ["기본", "시각 형식 깨짐 → alert", snap(20 * M, [{ ...stuck(), updated_at: "garbage" }], ON), "alert"],
+  ["기본", "단계 시각 하나만 14분 전(나머지 30분) → alert(취소 안 함)",
+    snap(20 * M, [R(1, "in_progress", { jobs: [J({ steps: [S("python odte.py", "completed", 30 * M, 14 * M)] })] })], ON), "alert"],
+
+  // pr64-20261203 (1차)
+  ["pr64 P2 브랜치 범위", "원장 20분 + test 브랜치의 멈춘 실행 하나, 취소 허용 → alert(다른 브랜치 취소 안 함)",
+    snap(20 * M, [stuck(3, { branch: "test" })], ON), "alert"],
+  ["pr64 P2 브랜치 범위", "원장 8분 + test 브랜치 새 실행(1분 전) → wait(main 재발사 안 함)",
+    snap(8 * M, [R(3, "pending", { c: 60, branch: "test" })]), "wait"],
+  ["pr64 P2 브랜치 범위", "원장 20분 + test 브랜치 실행이 슬롯 점유 → alert(dispatch 안 함)",
+    snap(20 * M, [R(3, "in_progress", { c: 60, branch: "test" })], ON), "alert"],
+  ["pr64 P2 점유/대기", "멈춘 점유 + 새 pending 백업, 원장 20분, 취소 허용 → alert(무한 대기도 취소도 아님)",
+    snap(20 * M, [stuck(1), R(2, "pending", { c: 60 })], ON), "alert"],
+  ["pr64 P2 점유/대기", "8분 전 생성·30초 전 시작한 실행, 원장 8분 → wait(재발사 안 함)",
+    snap(8 * M, [R(1, "in_progress", { c: 8 * M, s: 30 })], ON), "wait"],
+  ["pr64 P2 취소 202≠해제", "취소 요청 뒤에도 실행이 미완료(취소로 updated 1분 전), 원장 17분 → alert(재발사·재취소 안 함)",
+    snap(17 * M, [stuck(1, { u: 60 })], ON), "alert"],
+  ["pr64 P2 직렬화", "앞선 호출의 dispatch가 보임(pending 30초 전), 원장 9분 → wait(중복 발사 안 함)",
+    snap(9 * M, [R(9, "pending", { c: 30 })]), "wait"],
+
+  // pr64-recheck-20261203 (2차)
+  ["recheck P1 단계 진척", "잡 5분 전 시작·새 단계 6초 전 진입, 원장 8분 → wait",
+    snap(8 * M, [R(1, "in_progress", { c: 6 * M, jobs: [J({ c: 5 * M, steps: [S("python odte.py", "in_progress", 6)] })] })], ON), "wait"],
+  ["recheck P1 단계 진척", "같은 실행, 원장 20분, 취소 허용 → alert(진행 중 잡 취소 안 함)",
+    snap(20 * M, [R(1, "in_progress", { c: 6 * M, jobs: [J({ c: 5 * M, steps: [S("python odte.py", "in_progress", 6)] })] })], ON), "alert"],
+  ["recheck P1 pending이 queued 가림", "15분 된 queued + 50초 된 pending, 원장 10분 → wait",
+    snap(10 * M, [R(1, "queued", { c: 15 * M, jobs: [] }), R(2, "pending", { c: 50 })], ON), "wait"],
+  ["recheck P1 pending이 queued 가림", "같은 상황, 원장 20분 → alert(가려지지 않고 알림)",
+    snap(20 * M, [R(1, "queued", { c: 25 * M, jobs: [] }), R(2, "pending", { c: 50 })], ON), "alert"],
+  ["recheck P2 취소 후 후속", "취소 뒤 chain이 만든 후속 pending(20초 전), 원장 16분 → alert(dispatch 안 함)",
+    snap(16 * M, [R(2, "pending", { c: 20, jobs: [] })], ON), "alert"],
+  ["recheck P2 취소 후 후속", "취소 뒤 남은 실행 없음, 원장 16분 → dispatch(다음 분 호출에서)", snap(16 * M, [], ON), "dispatch"],
+  ["recheck P2 재실행 시도", "40분 전 생성·15초 전 2번째 시도 queued, 원장 8분 → wait",
+    snap(8 * M, [R(1, "queued", { c: 40 * M, s: 15, attempt: 2, jobs: [] })], ON), "wait"],
+  ["recheck P2 재실행 시도", "같은 실행, 원장 20분, 취소 허용 → alert(재실행은 취소 안 함)",
+    snap(20 * M, [R(1, "queued", { c: 40 * M, s: 15, attempt: 2, jobs: [] })], ON), "alert"],
+  ["recheck P2 조회 실패", "실행 상태 조회 503 → alert(실패를 '실행 중'으로 보고 취소하지 않음)",
+    snap(20 * M, [stuck()], { ...ON, errors: ["jobs(#1) 503"] }), "alert"],
+
+  // pr64-recheck2-20261203 (3차)
+  ["recheck2 P1 취소 직전 커밋", "마지막 커밋 직후 다음 호출: 원장 1분, 실행 없음 → wait", snap(60, [], ON), "wait"],
+  ["recheck2 P1 취소 직전 커밋", "그 뒤 원장이 다시 8분 묵고 실행 없음 → dispatch(감시 공백 안 남김)", snap(8 * M, [], ON), "dispatch"],
+  ["recheck2 P1 1분 루프", "1분 확인 루프 단계 40분째 진행(원장 불변), 원장 20분, 취소 허용 → alert(취소 안 함)",
+    snap(20 * M, [R(1, "in_progress", { c: 45 * M, jobs: [J({ c: 45 * M, steps: [S("python odte.py", "completed", 44 * M, 41 * M), S("1분 확인 루프", "in_progress", 40 * M)] })] })], ON), "alert"],
+  ["recheck2 P2 같은 ID 새 시도", "모든 시각 20분 전인 2번째 시도, 원장 20분, 취소 허용 → alert",
+    snap(20 * M, [stuck(1, { attempt: 2, c: 60 * M, s: 20 * M })], ON), "alert"],
+  ["recheck2 P2 100건 밖", "목록 불완전(페이지 상한 초과) → alert(실행 없다고 보고 발사하지 않음)",
+    snap(20 * M, [], { ...ON, listComplete: false }), "alert"],
+  ["recheck2 P2 다른 브랜치 슬롯", "feature 브랜치가 슬롯 점유 + main pending 10분, 원장 20분, 취소 허용 → alert",
+    snap(20 * M, [stuck(5, { branch: "feature" }), R(6, "pending", { c: 10 * M, jobs: [] })], ON), "alert"],
+];
+
+let pass = 0, fail = 0;
+const report = (ok, name, why = "") => {
+  if (ok) pass++; else fail++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `  — ${why}`}`);
+};
+console.log("── decide() 시나리오 표 ──");
+for (const [src, name, s, want] of TABLE) {
+  clock = T0;
+  const a = decide(s, T0);
+  const got = a.act === "cancel" ? `cancel:${a.runId}` : a.act;
+  report(got === want, `[${src}] ${name}`, `기대 ${want}, 실제 ${got} (${a.reason})`);
+}
+
+// ── ② 핸들러 테스트 ──
 let env = {};
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
-// ── 가짜 세계 ──
 let W;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-function run(n, status, { c = 600, s, u, attempt = 1, branch = "main", jobs = [] } = {}) {
-  return { id: 1000 + n, run_number: n, status, head_branch: branch, run_attempt: attempt,
-    created_at: ago(c), run_started_at: ago(s ?? c), updated_at: ago(u ?? s ?? c), jobs };
-}
-const job = (name, status, { c = 600, s, done, steps = [] } = {}) =>
-  ({ name, status, created_at: ago(c), started_at: s == null ? null : ago(s), completed_at: done == null ? null : ago(done), steps });
-const step = (name, status, s, done) => ({ name, status, started_at: s == null ? null : ago(s), completed_at: done == null ? null : ago(done) });
-
+// GitHub 쪽 실행 (API 모양)
+const ghRun = (id, status, { c = 30 * M, s, u, attempt = 1, branch = "main", jobs = [] } = {}) => ({
+  id, run_attempt: attempt, head_branch: branch, status, created_at: ago(c), run_started_at: ago(s ?? c), updated_at: ago(u ?? s ?? c), jobs,
+});
+const stuckJobs = () => [{ status: "in_progress", created_at: ago(30 * M), started_at: ago(30 * M), completed_at: null,
+  steps: [{ name: "python odte.py", status: "in_progress", started_at: ago(30 * M), completed_at: null }] }];
 function world(o = {}) {
   clock = T0;
-  W = { logDate: o.logAge == null ? ago(600) : (o.logAge === "none" ? null : ago(o.logAge)), runs: o.runs ?? [], calls: [],
-    lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, lat: o.lat ?? 0, dispatchStatus: o.dispatchStatus ?? 204,
-    cancelStatus: o.cancelStatus ?? 202, onCancel: o.onCancel, onForce: o.onForce, getFail: o.getFail ?? false, ntfy: [] };
+  W = { logAge: o.logAge === undefined ? 10 * M : o.logAge, runs: o.runs ?? [], calls: [], ntfy: [],
+    lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, onLease: o.onLease, lat: o.lat ?? 0,
+    dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false, cancelStatus: o.cancelStatus ?? 202,
+    fail: o.fail, onList: o.onList };
 }
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   const method = init.method ?? "GET";
   clock += W.lat * 1000;
-  if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(init.body); return new Response("ok"); }
-  if (url.includes("/rest/v1/rpc/watchdog_try_lease")) { W.calls.push({ method, path: "LEASE" }); return json(W.lease, W.leaseStatus); }
+  if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(String(init.body)); return new Response("ok"); }
+  if (url.includes("/rest/v1/rpc/watchdog_try_lease")) {
+    W.calls.push({ method, path: "LEASE" });
+    if (W.onLease) W.onLease(W);
+    return json(W.lease, W.leaseStatus);
+  }
   const path = url.replace("https://api.github.com/repos/macchiatopsk-create/0-dte-trading", "");
   W.calls.push({ method, path });
-  const byId = (id) => W.runs.find((r) => r.id === Number(id));
+  if (W.fail && W.fail.test(path)) return json({ message: "boom" }, 500);
   let m;
-  if (path.startsWith("/commits")) return json(W.logDate ? [{ commit: { committer: { date: W.logDate } } }] : []);
-  if (path.startsWith("/actions/workflows/odte.yml/runs")) return json({ workflow_runs: W.runs.map(({ jobs, ...r }) => r) });
-  if ((m = path.match(/^\/actions\/runs\/(\d+)\/jobs/))) return json({ jobs: byId(m[1])?.jobs ?? [] });
-  if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) {
-    if (W.cancelStatus >= 300) return json({}, W.cancelStatus);
-    const r = byId(m[1]); (W.onCancel ?? ((r) => { r.status = "completed"; }))(r, W); return json({}, 202);
+  if (path.startsWith("/commits")) return json(W.logAge == null ? [] : [{ commit: { committer: { date: ago(W.logAge) } } }]);
+  if ((m = path.match(/^\/actions\/workflows\/odte\.yml\/runs\?status=(\w+)&per_page=100&page=(\d+)$/))) {
+    const [st, page] = [m[1], Number(m[2])];
+    if (W.onList) W.onList(st, W);
+    const all = W.runs.filter((r) => r.status === st);
+    return json({ total_count: all.length, workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, ...r }) => r) });
   }
-  if ((m = path.match(/^\/actions\/runs\/(\d+)\/force-cancel$/))) {
-    const r = byId(m[1]); (W.onForce ?? ((r) => { r.status = "completed"; }))(r, W); return json({}, 202);
+  if ((m = path.match(/^\/actions\/runs\/(\d+)\/jobs/))) return json({ jobs: W.runs.find((r) => r.id === Number(m[1]))?.jobs ?? [] });
+  if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) return json({}, W.cancelStatus);
+  if (path.endsWith("/dispatches")) {
+    if (W.dispatchThrow) throw new TypeError("network down");
+    return new Response(null, { status: W.dispatchStatus });
   }
-  if ((m = path.match(/^\/actions\/runs\/(\d+)$/))) {
-    if (W.getFail) return json({}, 503);
-    return json({ status: byId(m[1])?.status ?? "completed" });
-  }
-  if (path.endsWith("/dispatches")) return new Response(null, { status: W.dispatchStatus });
   return json({ message: "not found" }, 404);
 };
 
-// ── index.ts 불러오기 ──
-const here = dirname(fileURLToPath(import.meta.url));
-const tmp = mkdtempSync(join(tmpdir(), "odte-wd-"));
-copyFileSync(join(here, "index.ts"), join(tmp, "index.ts"));
 await import(pathToFileURL(join(tmp, "index.ts")).href);
 if (typeof handler !== "function") { console.error("Deno.serve 핸들러를 못 잡음"); process.exit(1); }
 
-const BASE_ENV = { WATCHDOG_CRON_SECRET: "s3cret", GH_WATCHDOG_TOKEN: "gh-fake", SUPABASE_URL: "https://sb.example", SUPABASE_SERVICE_ROLE_KEY: "sr-fake" };
-async function call({ dry = false, secret = "s3cret", envOver = {} } = {}) {
-  clock = T0;
+const BASE_ENV = { WATCHDOG_CRON_SECRET: "s3cret", GH_WATCHDOG_TOKEN: "gh-fake", SUPABASE_URL: "https://sb.example",
+  SUPABASE_SERVICE_ROLE_KEY: "sr-fake", NTFY_TOPIC: "topic-fake" };
+async function call({ dry = false, secret = "s3cret", envOver = {}, at = T0 } = {}) {
+  clock = at;
   env = { ...BASE_ENV, ...envOver };
   for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
-  const res = await handler(new Request(`https://x/functions/v1/odte-watchdog${dry ? "?dry=1" : ""}`, { headers: secret == null ? {} : { "x-watchdog-secret": secret } }));
+  const res = await handler(new Request(`https://x/functions/v1/odte-watchdog${dry ? "?dry=1" : ""}`,
+    { headers: secret == null ? {} : { "x-watchdog-secret": secret } }));
   const body = await res.json();
   clock = T0;
   return { status: res.status, body };
 }
-const has = (re, method) => W.calls.some((c) => re.test(c.path) && (!method || c.method === method));
 const muts = () => W.calls.filter((c) => c.method === "POST" && c.path !== "LEASE").map((c) => c.path);
-const cancels = () => W.calls.filter((c) => /\/(cancel|force-cancel)$/.test(c.path)).map((c) => c.path);
-
-// ── 시나리오 ──
-const T = [];
-const t = (name, fn) => T.push({ name, fn });
+const leased = () => W.calls.some((c) => c.path === "LEASE");
 const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const ok = (c, msg) => { if (!c) throw new Error(msg); };
-const stuckJobs = () => [job("run", "in_progress", { c: 900, s: 890, steps: [step("python odte.py", "in_progress", 800)] })];
+const DISPATCH = "/actions/workflows/odte.yml/dispatches";
 
-// 이전 회차 (pr64-20261203)
-t("인증: 시크릿 미설정 → 503, GitHub 호출 없음", async () => {
-  world(); const r = await call({ envOver: { WATCHDOG_CRON_SECRET: undefined } });
-  eq(r.status, 503, "status"); eq(W.calls.length, 0, "calls");
-});
-t("인증: 헤더 불일치 → 401, GitHub 호출 없음 (dry 포함)", async () => {
-  world(); let r = await call({ secret: "wrong" }); eq(r.status, 401, "status");
-  r = await call({ secret: null, dry: true }); eq(r.status, 401, "dry status"); eq(W.calls.length, 0, "calls");
-});
-t("토큰 미설정 → 503", async () => { world(); eq((await call({ envOver: { GH_WATCHDOG_TOKEN: undefined } })).status, 503, "status"); eq(W.calls.length, 0, "calls"); });
-t("원장 신선 → 정상, 실행 조회 없음", async () => {
-  world({ logAge: 120 }); const r = await call(); eq(r.body.act, "정상", "act"); ok(!has(/runs/), "runs 조회함");
-});
-t("커밋 정보 없음 → 502", async () => { world({ logAge: "none" }); eq((await call()).status, 502, "status"); eq(muts().length, 0, "muts"); });
-t("점유 실행 활동 중 → 손대지 않음", async () => {
-  world({ runs: [run(1, "in_progress", { c: 900, u: 60 })] }); const r = await call();
-  eq(r.status, 200, "status"); eq(muts().length, 0, "muts"); ok(/활동 중/.test(r.body.act), r.body.act);
-});
-t("8분 전 생성·30초 전 시작한 점유 실행 → 손대지 않음, 발사 없음", async () => {
-  world({ runs: [run(1, "in_progress", { c: 480, s: 30 })] }); await call(); eq(muts().length, 0, "muts");
-});
-t("멈춘 점유 + 대기 → 점유만 취소, 대기가 승계(발사 없음)", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() }), run(2, "pending", { c: 30 })] });
-  const r = await call(); eq(r.status, 200, "status"); eq(cancels(), ["/actions/runs/1001/cancel"], "cancels");
-  ok(!has(/dispatches/), "dispatch함"); eq(r.body.successors, [2], "successors");
-});
-t("실행 없음 → dispatch 204", async () => {
-  world(); const r = await call(); eq(r.status, 200, "status"); eq(r.body.dispatch, 204, "dispatch"); eq(muts(), ["/actions/workflows/odte.yml/dispatches"], "muts");
-});
-t("dispatch 503 → 502", async () => { world({ dispatchStatus: 503 }); const r = await call(); eq(r.status, 502, "status"); eq(r.body.ok, false, "ok"); });
-t("임대 못 얻음 → 변경 없음", async () => {
-  world({ lease: false, runs: [run(1, "in_progress", { jobs: stuckJobs() })] }); const r = await call();
-  eq(r.body.act, "leased_elsewhere", "act"); eq(muts().length, 0, "muts");
-});
-t("임대 요청 500 → 502, 변경 없음", async () => { world({ leaseStatus: 500 }); eq((await call()).status, 502, "status"); eq(muts().length, 0, "muts"); });
-t("일반 취소로 안 풀림 → force-cancel 후 발사", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })], onCancel: () => {} });
-  const r = await call(); eq(cancels(), ["/actions/runs/1001/cancel", "/actions/runs/1001/force-cancel"], "cancels");
-  eq(r.status, 200, "status"); eq(r.body.dispatch, 204, "dispatch");
-});
-t("force-cancel 뒤에도 점유 → 502, 발사 없음", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })], onCancel: () => {}, onForce: () => {} });
-  const r = await call(); eq(r.status, 502, "status"); ok(!has(/dispatches/), "dispatch함");
-});
-t("취소 실패(500) → 502, 발사 없음", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 500 });
-  const r = await call(); eq(r.status, 502, "status"); ok(!has(/dispatches/), "dispatch함");
-});
-t("dry → 임대·변경 없음", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })] }); const r = await call({ dry: true });
-  eq(r.body.act, "dry", "act"); eq(r.body.cancel, [1], "cancel plan"); ok(!has(/^LEASE$/), "lease 호출"); eq(muts().length, 0, "muts");
-});
-t("다른 브랜치 실행은 무시, 조회는 branch=main", async () => {
-  world({ runs: [run(9, "in_progress", { branch: "test", jobs: stuckJobs() })] }); const r = await call();
-  ok(W.calls.filter((c) => /workflows\/odte.yml\/runs/.test(c.path)).every((c) => c.path.includes("branch=main")), "branch=main 아님");
-  eq(cancels(), [], "cancels"); eq(r.body.dispatch, 204, "dispatch");
-});
-t("장외 → GitHub 호출 없음", async () => {
-  world(); env = {}; clock = Date.parse("2026-12-02T23:00:00Z");
-  env = { ...BASE_ENV }; const res = await handler(new Request("https://x/f", { headers: { "x-watchdog-secret": "s3cret" } }));
-  const b = await res.json(); clock = T0;
-  eq(b.act, "장외", "act"); eq(W.calls.length, 0, "calls");
-});
-
-// 재검토 (pr64-recheck-20261203)
-t("P1① 잡 시작 5분+ 지났지만 6초 전 새 단계 진입 → 취소 안 함", async () => {
-  world({ runs: [run(1, "in_progress", { c: 400, jobs: [job("run", "in_progress", { c: 400, s: 330,
-    steps: [step("pip install", "completed", 330, 6), step("align", "in_progress", 6)] })] })] });
-  const r = await call(); eq(muts().length, 0, "muts"); ok(/활동 중/.test(r.body.act), r.body.act);
-});
-t("P1① chain 잡 self-chain 단계가 8분째(잠+재시도) → 취소 안 함", async () => {
-  world({ runs: [run(1, "in_progress", { c: 1200, jobs: [job("run", "completed", { c: 1200, s: 1190, done: 500 }),
-    job("chain", "in_progress", { c: 500, s: 480, steps: [step("Set up job", "completed", 480, 478), step("self-chain", "in_progress", 478)] })] })] });
-  await call(); eq(muts().length, 0, "muts");
-});
-t("P1① 원장 7분+ 묵고 1분 루프 단계가 오래 진척 없음 → 멈춘 것으로 취소", async () => {
-  world({ runs: [run(1, "in_progress", { c: 3600, jobs: [job("run", "in_progress", { c: 3600, s: 3590,
-    steps: [step("persist", "completed", 3400, 3390), step("1분 확인 루프", "in_progress", 3380)] })] })] });
-  const r = await call(); eq(cancels(), ["/actions/runs/1001/cancel"], "cancels"); eq(r.body.dispatch, 204, "dispatch");
-});
-t("P1② 15분 된 queued + 50초 된 pending → queued 취소, pending 승계", async () => {
-  world({ runs: [run(1, "queued", { c: 900, jobs: [job("run", "queued", { c: 900 })] }), run(2, "pending", { c: 50 })],
-    onCancel: (r, w) => { r.status = "completed"; w.runs.find((x) => x.run_number === 2).status = "queued"; } });
-  const r = await call(); eq(cancels(), ["/actions/runs/1001/cancel"], "cancels"); ok(!has(/dispatches/), "dispatch함");
-  eq(r.body.successors, [2], "successors");
-});
-t("P2③ 취소 중 chain이 후속 실행을 만들면 발사하지 않음", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })],
-    onCancel: (r, w) => { r.status = "completed"; w.runs.push(run(3, "queued", { c: 0 })); } });
-  const r = await call(); ok(!has(/dispatches/), "중복 dispatch"); eq(r.body.successors, [3], "successors");
-});
-t("P2③ 취소 중 기존 대기 실행이 사라지면 발사함", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() }), run(2, "pending", { c: 30 })],
-    onCancel: (r, w) => { r.status = "completed"; w.runs = w.runs.filter((x) => x.run_number !== 2).concat(r); } });
-  const r = await call(); eq(r.body.dispatch, 204, "dispatch"); eq(r.status, 200, "status");
-});
-t("P2④ 실행 목록은 상태별이 아닌 한 번 조회(전이 누락 없음)", async () => {
-  world({ runs: [run(1, "in_progress", { c: 20 })] }); await call();
-  const q = W.calls.filter((c) => /workflows\/odte.yml\/runs/.test(c.path));
-  eq(q.length, 2, "조회 수(임대 전후 1회씩)"); ok(q.every((c) => !c.path.includes("status=")), "status= 필터 사용"); eq(muts().length, 0, "muts");
-});
-t("P2⑤ 임대 시간(100초 예산) 넘으면 force-cancel·발사 안 함", async () => {
-  world({ lat: 12, runs: [run(1, "in_progress", { jobs: stuckJobs() })], onCancel: () => {} });
-  const r = await call(); eq(r.status, 502, "status"); ok(!has(/force-cancel/), "force-cancel 보냄"); ok(!has(/dispatches/), "dispatch함");
-  ok(/임대 시간 초과/.test(r.body.error), r.body.error);
-});
-t("P2⑥ 40분 전 생성·15초 전 2차 시도 시작한 queued → 취소 안 함", async () => {
-  world({ runs: [run(1, "queued", { c: 2400, s: 15, attempt: 2, jobs: [job("run", "queued", { c: 15 })] })] });
-  const r = await call(); eq(muts().length, 0, "muts"); ok(/활동 중/.test(r.body.act), r.body.act);
-});
-t("P2⑦ 취소 후 상태 조회가 계속 503 → force-cancel 없이 502", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() })], getFail: true });
-  const r = await call(); eq(r.status, 502, "status"); ok(!has(/force-cancel/), "force-cancel 보냄"); ok(!has(/dispatches/), "dispatch함");
-});
-t("P3① dry: 대기 실행 3분 → 기다림, 5분 → 취소·재발사 계획", async () => {
-  world({ runs: [run(2, "pending", { c: 180 })] }); let r = await call({ dry: true });
-  eq([r.body.cancel, r.body.dispatch], [[], false], "3분"); ok(/대기/.test(r.body.plan), r.body.plan);
-  world({ runs: [run(2, "pending", { c: 300 })] }); r = await call({ dry: true });
-  eq([r.body.cancel, r.body.dispatch], [[2], true], "5분");
-  world({ runs: [run(2, "queued", { c: 300, jobs: [job("run", "queued", { c: 300 })] })] }); r = await call({ dry: true });
-  eq(r.body.cancel, [2], "queued 5분"); eq(muts().length, 0, "dry muts");
-});
-t("P3① 실제 호출도 dry와 같은 판단(5분 대기 실행 취소 후 발사)", async () => {
-  world({ runs: [run(2, "pending", { c: 300 })] }); const r = await call();
-  eq(cancels(), ["/actions/runs/1002/cancel"], "cancels"); eq(r.body.dispatch, 204, "dispatch");
-});
-t("P3② 대기 실행 승계 경로도 알림", async () => {
-  world({ runs: [run(1, "in_progress", { jobs: stuckJobs() }), run(2, "pending", { c: 30 })] });
-  await call({ envOver: { NTFY_TOPIC: "topic-fake" } }); eq(W.ntfy.length, 1, "ntfy"); ok(/승계/.test(W.ntfy[0]), W.ntfy[0]);
-});
-
-let pass = 0;
-for (const { name, fn } of T) {
-  try { await fn(); pass++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}\n     ${e.message}`); }
+const H = [
+  ["pr64 P1 인증", "WATCHDOG_CRON_SECRET 미설정 → 503, GitHub 호출 없음", async () => {
+    world(); const r = await call({ envOver: { WATCHDOG_CRON_SECRET: undefined } });
+    eq(r.status, 503, "status"); eq(W.calls.length, 0, "calls");
+  }],
+  ["pr64 P1 인증", "헤더 불일치·누락 → 401, GitHub 호출 없음 (dry 포함)", async () => {
+    world(); eq((await call({ secret: "wrong" })).status, 401, "status");
+    eq((await call({ secret: null, dry: true })).status, 401, "dry status"); eq(W.calls.length, 0, "calls");
+  }],
+  ["기본", "GH_WATCHDOG_TOKEN 미설정 → 503", async () => {
+    world(); eq((await call({ envOver: { GH_WATCHDOG_TOKEN: undefined } })).status, 503, "status"); eq(W.calls.length, 0, "calls");
+  }],
+  ["기본", "장외(토요일) → GitHub 호출 없음", async () => {
+    world(); const r = await call({ at: Date.parse("2026-12-05T15:00:00Z") });
+    eq(r.body.act, "장외", "act"); eq(W.calls.length, 0, "calls");
+  }],
+  ["기본", "원장 신선 → wait, 실행 목록 조회 없음", async () => {
+    world({ logAge: 120 }); const r = await call();
+    eq(r.body.act, "wait", "act"); ok(!W.calls.some((c) => /runs/.test(c.path)), "runs 조회함");
+  }],
+  ["기본", "실행 없음 → 임대 후 dispatch 1회(ref main), 200, 알림", async () => {
+    world(); const r = await call();
+    eq(r.status, 200, "status"); eq(muts(), [DISPATCH], "muts"); ok(leased(), "lease 없음"); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["pr64 P2 실패 상태", "dispatch 503 → 502", async () => {
+    world({ dispatchStatus: 503 }); const r = await call(); eq(r.status, 502, "status"); eq(r.body.ok, false, "ok");
+  }],
+  ["pr64 P2 실패 상태", "dispatch 네트워크 예외 → 502", async () => {
+    world({ dispatchThrow: true }); eq((await call()).status, 502, "status");
+  }],
+  ["pr64 P2 직렬화", "임대 못 얻음 → 변경 없음", async () => {
+    world({ lease: false }); const r = await call(); eq(r.body.act, "leased_elsewhere", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["기본", "임대 요청 500 → 502, 변경 없음", async () => {
+    world({ leaseStatus: 500 }); eq((await call()).status, 502, "status"); eq(muts().length, 0, "muts");
+  }],
+  ["pr64 P2 직렬화", "임대 잡은 사이 다른 호출의 실행이 생김 → 재판단으로 dispatch 안 함", async () => {
+    world({ onLease: (w) => w.runs.push(ghRun(9, "pending", { c: 5 })) });
+    const r = await call(); eq(muts().length, 0, "muts"); eq(r.body.act, "wait", "act");
+  }],
+  ["recheck P2 조회 실패", "실행 목록 500 → alert(502)·알림, 임대·변경 없음", async () => {
+    world({ fail: /\/runs\?status=queued/ }); const r = await call();
+    eq(r.status, 502, "status"); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts"); ok(!leased(), "lease함"); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["recheck P2 조회 실패", "잡 조회 500 → alert(502), 취소 없음 (취소 허용이어도)", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], fail: /\/jobs/ });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
+  }],
+  ["기본", "커밋 정보 없음 → alert(502), 변경 없음", async () => {
+    world({ logAge: null }); const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck P2 상태 전이", "목록 조회 중 queued→in_progress 전이 → 뒤 조회에서 잡혀 dispatch 안 함", async () => {
+    world({ runs: [ghRun(1, "queued", { c: 60 })],
+      onList: (st, w) => { if (st === "queued") w.runs[0].status = "in_progress"; } });
+    const r = await call(); eq(muts().length, 0, "muts"); eq(r.body.act, "wait", "act");
+  }],
+  ["recheck2 P2 100건 밖", "queued 101건(첫 쪽 100건 뒤에 오래된 재시도) → 2쪽까지 조회, dispatch 안 함", async () => {
+    const runs = Array.from({ length: 100 }, (_, i) => ghRun(100 + i, "queued", { c: 20 * M, branch: "x" }));
+    runs.push(ghRun(1, "queued", { c: 300 * M, s: 20 * M, attempt: 2 }));
+    world({ runs }); const r = await call();
+    ok(W.calls.some((c) => /status=queued&per_page=100&page=2/.test(c.path)), "2쪽 조회 안 함"); eq(muts().length, 0, "muts"); eq(r.body.act, "alert", "act");
+  }],
+  ["recheck2 P2 100건 밖", "미완료 600건(페이지 상한 초과) → 목록 불완전 alert, 변경 없음", async () => {
+    world({ runs: Array.from({ length: 600 }, (_, i) => ghRun(i + 1, "pending", { c: 20 * M })) });
+    const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck P2 임대 만료 / recheck2 P2 cron 제한", "GitHub 요청마다 9초 → 90초 기한 넘으면 변경 없이 502", async () => {
+    world({ lat: 9 }); const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts"); ok(/시간 초과/.test(r.body.reason), r.body.reason);
+  }],
+  ["recheck P3 dry", "dry=1 → 실제와 같은 판단(dispatch) 반환, 임대·변경·알림 없음", async () => {
+    world(); const r = await call({ dry: true });
+    eq(r.body.decision.act, "dispatch", "plan"); eq(muts().length, 0, "muts"); ok(!leased(), "lease함"); eq(W.ntfy.length, 0, "ntfy");
+  }],
+  ["recheck P3 알림 / pr64 P2 취소 확인", "취소 허용 + 명백히 멈춘 실행 → cancel POST 1회만(force·dispatch 없음), 알림", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    eq(r.status, 200, "status"); eq(muts(), ["/actions/runs/1/cancel"], "muts"); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["기본", "같은 상황, 취소 꺼짐(기본) → alert만, 변경 없음", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    const r = await call(); eq(r.body.act, "alert", "act"); eq(r.status, 200, "status"); eq(muts().length, 0, "muts"); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["기본", "cancel 500 → 502", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 500 });
+    eq((await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } })).status, 502, "status");
+  }],
+];
+console.log("── 핸들러 테스트 ──");
+for (const [src, name, fn] of H) {
+  try { await fn(); report(true, `[${src}] ${name}`); }
+  catch (e) { report(false, `[${src}] ${name}`, e?.message ?? e); }
 }
-console.log(`\n${pass}/${T.length} 통과`);
-process.exit(pass === T.length ? 0 : 1);
+Date.now = realNow;
+console.log(`\n결과: ${pass}/${pass + fail} 통과 (decide 표 ${TABLE.length}행, 핸들러 ${H.length}건)`);
+process.exit(fail ? 1 : 0);
