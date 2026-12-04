@@ -1,0 +1,2152 @@
+{
+  "meta": {
+    "analysis_id": "2026-12-04-realfill",
+    "script": "research/analysis/2026-12-04-realfill/analyze.py",
+    "inputs_read": [
+      "realprice.json",
+      "Git history of realprice.json",
+      "odte_log.json",
+      "config.json",
+      "odte.py",
+      "research/realprice.py"
+    ],
+    "config_option_slippage_pct_backtest": 0.02,
+    "rt_spread_pct_live_and_realprice": 2.2,
+    "bootstrap_iters": 10000,
+    "bootstrap_seed": 20261204,
+    "chart_font_used": "Malgun Gothic",
+    "charts_generated": [
+      "charts/iv_ratio_over_time.png",
+      "charts/iv_ratio_vs_vix.png",
+      "charts/pnl_scatter.png",
+      "charts/cumulative_pnl.png"
+    ]
+  },
+  "code_verification": {
+    "odte_py_confirmed": {
+      "qqq_vix_fallback_1_15_found": true,
+      "spy_vix_1_00_found": true,
+      "qqq_vxn_primary_before_vix_fallback": true,
+      "rt_spread_2_2_found": true,
+      "realprice_py_spread": 2.2
+    },
+    "realprice_json_model_iv_ratio_qqq_over_spy": {
+      "common_dates": 27,
+      "min": 1.14976,
+      "max": 1.15016,
+      "max_derived_vix_diff_pts": 0.00391
+    },
+    "vix_open_crosscheck_vs_odte_log_vlvl": [
+      {
+        "date": "2026-10-29",
+        "odte_log_vlvl": 17.15,
+        "realprice_derived_vix": 17.1478,
+        "diff": -0.0022,
+        "note": ""
+      },
+      {
+        "date": "2026-11-02",
+        "odte_log_vlvl": 19.05,
+        "realprice_derived_vix": 19.0522,
+        "diff": 0.0022,
+        "note": ""
+      },
+      {
+        "date": "2026-11-05",
+        "odte_log_vlvl": 17.14,
+        "realprice_derived_vix": 17.1391,
+        "diff": -0.0009,
+        "note": ""
+      },
+      {
+        "date": "2026-11-16",
+        "odte_log_vlvl": 20.0,
+        "realprice_derived_vix": 20.0,
+        "diff": 0.0,
+        "note": ""
+      },
+      {
+        "date": "2026-11-20",
+        "odte_log_vlvl": 28.63,
+        "realprice_derived_vix": 28.6261,
+        "diff": -0.0039,
+        "note": ""
+      },
+      {
+        "date": "2026-11-30",
+        "odte_log_vlvl": 23.26,
+        "realprice_derived_vix": 23.2609,
+        "diff": 0.0009,
+        "note": ""
+      },
+      {
+        "date": "2026-12-01",
+        "odte_log_vlvl": 21.37,
+        "realprice_derived_vix": 20.7913,
+        "diff": -0.5787,
+        "note": ""
+      },
+      {
+        "date": "2026-12-02",
+        "odte_log_vlvl": 19.86,
+        "realprice_derived_vix": 19.8609,
+        "diff": 0.0009,
+        "note": ""
+      },
+      {
+        "date": "2026-11-09",
+        "odte_log_vlvl": 23.37,
+        "realprice_derived_vix": 25.0783,
+        "diff": 1.7083,
+        "note": "앱은 03:00 야간 첫 값(25.08)으로 -2.18%로 봄 · 09:30 시가 23.37 기준 -8.85% → 규칙(|5%| 미만)상 진입 대상 아님 (11/5 코드 버그)"
+      }
+    ],
+    "important_code_nuance": "realprice.json의 model_iv는 모든 날짜에서 정확히 VIX시가×1.15(QQQ) / ×1.00(SPY)이다. 반면 odte.py의 base_iv_today()는 QQQ에 대해 ^VXN 시가를 먼저 시도하고 실패할 때만 VIX시가×1.15를 쓴다. 진입 IV는 18건이 원장의 VIX 기준값과 같고 7건은 당시 VXN과 같다. 11월 2일은 진입 IV 칸이 비어 원장의 VIX 기준값(0.2191)으로 채웠다."
+  },
+  "recommended_multipliers": {
+    "QQQ": {
+      "current_vix_multiplier": 1.15,
+      "recommended_itm_vix_multiplier": 2.2695,
+      "recommended_itm_vix_multiplier_95ci": [
+        1.9067,
+        2.3897
+      ],
+      "itm_ratio_median": 1.9735,
+      "itm_ratio_95ci": [
+        1.658,
+        2.078
+      ],
+      "itm_n": 22,
+      "recommended_atm_vix_multiplier": 2.2724,
+      "recommended_atm_vix_multiplier_95ci": [
+        2.0274,
+        2.4363
+      ],
+      "atm_ratio_median": 1.976,
+      "atm_ratio_95ci": [
+        1.763,
+        2.1185
+      ],
+      "atm_n": 26,
+      "pooled_all_vix_multiplier": 2.2724,
+      "pooled_all_vix_multiplier_95ci": [
+        1.9783,
+        2.3966
+      ],
+      "pooled_all_n": 48,
+      "pooled_all_n_days": 27
+    },
+    "SPY": {
+      "current_vix_multiplier": 1.0,
+      "recommended_itm_vix_multiplier": 1.5015,
+      "recommended_itm_vix_multiplier_95ci": [
+        1.307,
+        1.662
+      ],
+      "itm_ratio_median": 1.5015,
+      "itm_ratio_95ci": [
+        1.307,
+        1.662
+      ],
+      "itm_n": 22,
+      "recommended_atm_vix_multiplier": 1.488,
+      "recommended_atm_vix_multiplier_95ci": [
+        1.3485,
+        1.671
+      ],
+      "atm_ratio_median": 1.488,
+      "atm_ratio_95ci": [
+        1.3485,
+        1.671
+      ],
+      "atm_n": 26,
+      "pooled_all_vix_multiplier": 1.5015,
+      "pooled_all_vix_multiplier_95ci": [
+        1.331,
+        1.656
+      ],
+      "pooled_all_n": 48,
+      "pooled_all_n_days": 27
+    }
+  },
+  "iv_analysis": {
+    "total_rows": 96,
+    "unique_dates": 27,
+    "date_range": [
+      "2026-10-27",
+      "2026-12-03"
+    ],
+    "by_ticker": {
+      "QQQ": {
+        "atm": {
+          "n": 26,
+          "n_days": 26,
+          "date_range": [
+            "2026-10-27",
+            "2026-12-03"
+          ],
+          "mean": 1.9428,
+          "median": 1.976,
+          "stdev": 0.3687,
+          "min": 1.254,
+          "p25": 1.6382,
+          "p75": 2.1598,
+          "max": 2.934,
+          "bootstrap_95ci_median": [
+            1.763,
+            2.1185
+          ],
+          "bootstrap_95ci_mean": [
+            1.8066,
+            2.0845
+          ],
+          "ci_method": "iid_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.15,
+          "fitted_vix_multiplier_median": 2.2724,
+          "fitted_vix_multiplier_95ci": [
+            2.0274,
+            2.4363
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": 0.003554,
+            "slope_per_10_trading_days": 0.0355,
+            "slope_per_calendar_day": 0.001441,
+            "pearson_r": 0.0774,
+            "spearman_rho": 0.145,
+            "r2": 0.006,
+            "split_date": "2026-11-13",
+            "early_half_n": 13,
+            "early_half_median": 1.947,
+            "late_half_n": 13,
+            "late_half_median": 2.113
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 19.98,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.233,
+            "ratio_vs_vix_spearman_rho": 0.2128,
+            "ratio_vs_vix_slope_per_1pt": 0.022561,
+            "ratio_vs_vix_r2": 0.0543,
+            "real_iv_vs_vix_pearson_r": 0.8079,
+            "low_vix_bucket": {
+              "rule": "VIX < 19.98",
+              "n": 13,
+              "median_ratio": 1.931,
+              "mean_ratio": 1.8898
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 19.98",
+              "n": 13,
+              "median_ratio": 2.113,
+              "mean_ratio": 1.9958
+            }
+          }
+        },
+        "itm": {
+          "n": 22,
+          "n_days": 22,
+          "date_range": [
+            "2026-11-03",
+            "2026-12-03"
+          ],
+          "mean": 1.9108,
+          "median": 1.9735,
+          "stdev": 0.3526,
+          "min": 1.387,
+          "p25": 1.6077,
+          "p75": 2.087,
+          "max": 2.828,
+          "bootstrap_95ci_median": [
+            1.658,
+            2.078
+          ],
+          "bootstrap_95ci_mean": [
+            1.7686,
+            2.0578
+          ],
+          "ci_method": "iid_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.15,
+          "fitted_vix_multiplier_median": 2.2695,
+          "fitted_vix_multiplier_95ci": [
+            1.9067,
+            2.3897
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": -0.010164,
+            "slope_per_10_trading_days": -0.1016,
+            "slope_per_calendar_day": -0.008308,
+            "pearson_r": -0.1872,
+            "spearman_rho": -0.0785,
+            "r2": 0.035,
+            "split_date": "2026-11-18",
+            "early_half_n": 11,
+            "early_half_median": 1.897,
+            "late_half_n": 11,
+            "late_half_median": 2.068
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 21.86,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.2012,
+            "ratio_vs_vix_spearman_rho": 0.2377,
+            "ratio_vs_vix_slope_per_1pt": 0.018112,
+            "ratio_vs_vix_r2": 0.0405,
+            "real_iv_vs_vix_pearson_r": 0.8079,
+            "low_vix_bucket": {
+              "rule": "VIX < 21.86",
+              "n": 11,
+              "median_ratio": 1.781,
+              "mean_ratio": 1.8281
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 21.86",
+              "n": 11,
+              "median_ratio": 2.068,
+              "mean_ratio": 1.9935
+            }
+          }
+        },
+        "all": {
+          "n": 48,
+          "n_days": 27,
+          "date_range": [
+            "2026-10-27",
+            "2026-12-03"
+          ],
+          "mean": 1.9281,
+          "median": 1.976,
+          "stdev": 0.358,
+          "min": 1.254,
+          "p25": 1.621,
+          "p75": 2.1215,
+          "max": 2.934,
+          "bootstrap_95ci_median": [
+            1.7203,
+            2.084
+          ],
+          "bootstrap_95ci_mean": [
+            1.7963,
+            2.0664
+          ],
+          "ci_method": "day_cluster_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.15,
+          "fitted_vix_multiplier_median": 2.2724,
+          "fitted_vix_multiplier_95ci": [
+            1.9783,
+            2.3966
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": -0.001663,
+            "slope_per_10_trading_days": -0.0166,
+            "slope_per_calendar_day": -0.002268,
+            "pearson_r": -0.0344,
+            "spearman_rho": 0.0398,
+            "r2": 0.0012,
+            "split_date": "2026-11-13",
+            "early_half_n": 21,
+            "early_half_median": 1.931,
+            "late_half_n": 27,
+            "late_half_median": 2.054
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 20.79,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.2094,
+            "ratio_vs_vix_spearman_rho": 0.2054,
+            "ratio_vs_vix_slope_per_1pt": 0.019432,
+            "ratio_vs_vix_r2": 0.0439,
+            "real_iv_vs_vix_pearson_r": 0.806,
+            "low_vix_bucket": {
+              "rule": "VIX < 20.79",
+              "n": 23,
+              "median_ratio": 1.931,
+              "mean_ratio": 1.907
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 20.79",
+              "n": 25,
+              "median_ratio": 2.054,
+              "mean_ratio": 1.9475
+            }
+          }
+        }
+      },
+      "SPY": {
+        "atm": {
+          "n": 26,
+          "n_days": 26,
+          "date_range": [
+            "2026-10-27",
+            "2026-12-03"
+          ],
+          "mean": 1.4977,
+          "median": 1.488,
+          "stdev": 0.2932,
+          "min": 0.87,
+          "p25": 1.314,
+          "p75": 1.731,
+          "max": 2.11,
+          "bootstrap_95ci_median": [
+            1.3485,
+            1.671
+          ],
+          "bootstrap_95ci_mean": [
+            1.3867,
+            1.6068
+          ],
+          "ci_method": "iid_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.0,
+          "fitted_vix_multiplier_median": 1.488,
+          "fitted_vix_multiplier_95ci": [
+            1.3485,
+            1.671
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": 0.015066,
+            "slope_per_10_trading_days": 0.1507,
+            "slope_per_calendar_day": 0.009808,
+            "pearson_r": 0.3996,
+            "spearman_rho": 0.4035,
+            "r2": 0.1597,
+            "split_date": "2026-11-13",
+            "early_half_n": 13,
+            "early_half_median": 1.329,
+            "late_half_n": 13,
+            "late_half_median": 1.713
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 19.98,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.5336,
+            "ratio_vs_vix_spearman_rho": 0.4114,
+            "ratio_vs_vix_slope_per_1pt": 0.038675,
+            "ratio_vs_vix_r2": 0.2847,
+            "real_iv_vs_vix_pearson_r": 0.8855,
+            "low_vix_bucket": {
+              "rule": "VIX < 19.98",
+              "n": 13,
+              "median_ratio": 1.366,
+              "mean_ratio": 1.3638
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 19.98",
+              "n": 13,
+              "median_ratio": 1.713,
+              "mean_ratio": 1.6315
+            }
+          }
+        },
+        "itm": {
+          "n": 22,
+          "n_days": 22,
+          "date_range": [
+            "2026-11-03",
+            "2026-12-03"
+          ],
+          "mean": 1.4673,
+          "median": 1.5015,
+          "stdev": 0.2446,
+          "min": 1.076,
+          "p25": 1.2743,
+          "p75": 1.679,
+          "max": 1.821,
+          "bootstrap_95ci_median": [
+            1.307,
+            1.662
+          ],
+          "bootstrap_95ci_mean": [
+            1.3646,
+            1.565
+          ],
+          "ci_method": "iid_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.0,
+          "fitted_vix_multiplier_median": 1.5015,
+          "fitted_vix_multiplier_95ci": [
+            1.307,
+            1.662
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": 0.00142,
+            "slope_per_10_trading_days": 0.0142,
+            "slope_per_calendar_day": -3.3e-05,
+            "pearson_r": 0.0377,
+            "spearman_rho": 0.0435,
+            "r2": 0.0014,
+            "split_date": "2026-11-18",
+            "early_half_n": 11,
+            "early_half_median": 1.435,
+            "late_half_n": 11,
+            "late_half_median": 1.67
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 21.86,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.4812,
+            "ratio_vs_vix_spearman_rho": 0.4003,
+            "ratio_vs_vix_slope_per_1pt": 0.030053,
+            "ratio_vs_vix_r2": 0.2316,
+            "real_iv_vs_vix_pearson_r": 0.8883,
+            "low_vix_bucket": {
+              "rule": "VIX < 21.86",
+              "n": 11,
+              "median_ratio": 1.293,
+              "mean_ratio": 1.3379
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 21.86",
+              "n": 11,
+              "median_ratio": 1.67,
+              "mean_ratio": 1.5966
+            }
+          }
+        },
+        "all": {
+          "n": 48,
+          "n_days": 27,
+          "date_range": [
+            "2026-10-27",
+            "2026-12-03"
+          ],
+          "mean": 1.4837,
+          "median": 1.5015,
+          "stdev": 0.2696,
+          "min": 0.87,
+          "p25": 1.2867,
+          "p75": 1.7163,
+          "max": 2.11,
+          "bootstrap_95ci_median": [
+            1.331,
+            1.656
+          ],
+          "bootstrap_95ci_mean": [
+            1.3829,
+            1.5816
+          ],
+          "ci_method": "day_cluster_bootstrap_percentile_10000",
+          "current_vix_multiplier": 1.0,
+          "fitted_vix_multiplier_median": 1.5015,
+          "fitted_vix_multiplier_95ci": [
+            1.331,
+            1.656
+          ],
+          "trend_by_date": {
+            "slope_per_trading_day": 0.009194,
+            "slope_per_10_trading_days": 0.0919,
+            "slope_per_calendar_day": 0.005549,
+            "pearson_r": 0.2487,
+            "spearman_rho": 0.2445,
+            "r2": 0.0618,
+            "split_date": "2026-11-13",
+            "early_half_n": 21,
+            "early_half_median": 1.329,
+            "late_half_n": 27,
+            "late_half_median": 1.642
+          },
+          "relation_to_vix": {
+            "vix_open_min": 17.14,
+            "vix_open_median": 21.23,
+            "vix_open_max": 31.38,
+            "ratio_vs_vix_pearson_r": 0.5017,
+            "ratio_vs_vix_spearman_rho": 0.4104,
+            "ratio_vs_vix_slope_per_1pt": 0.034112,
+            "ratio_vs_vix_r2": 0.2517,
+            "real_iv_vs_vix_pearson_r": 0.8822,
+            "low_vix_bucket": {
+              "rule": "VIX < 21.23",
+              "n": 24,
+              "median_ratio": 1.3485,
+              "mean_ratio": 1.3698
+            },
+            "high_vix_bucket": {
+              "rule": "VIX >= 21.23",
+              "n": 24,
+              "median_ratio": 1.676,
+              "mean_ratio": 1.5978
+            }
+          }
+        }
+      }
+    },
+    "paired_atm_vs_itm_same_day": {
+      "QQQ": {
+        "n_paired_days": 21,
+        "date_range": [
+          "2026-11-03",
+          "2026-12-03"
+        ],
+        "itm_lower_than_atm_count": 20,
+        "mean_diff_itm_minus_atm": -0.0954,
+        "median_diff_itm_minus_atm": -0.082,
+        "bootstrap_95ci_median_diff": [
+          -0.105,
+          -0.072
+        ],
+        "median_ratio_itm_over_atm": 0.9567,
+        "paired_atm_median": 1.982,
+        "paired_itm_median": 1.931
+      },
+      "SPY": {
+        "n_paired_days": 21,
+        "date_range": [
+          "2026-11-03",
+          "2026-12-03"
+        ],
+        "itm_lower_than_atm_count": 18,
+        "mean_diff_itm_minus_atm": -0.065,
+        "median_diff_itm_minus_atm": -0.067,
+        "bootstrap_95ci_median_diff": [
+          -0.081,
+          -0.036
+        ],
+        "median_ratio_itm_over_atm": 0.9614,
+        "paired_atm_median": 1.53,
+        "paired_itm_median": 1.519
+      }
+    },
+    "missing_slots_note": "2026-10-27~11-02 (5거래일)는 ATM만 기록됐고 ITM은 2026-11-03부터 기록 시작. 이후 2026-11-20 QQQ ATM, 2026-12-01 SPY ATM 2개 슬롯이 비어 있음.",
+    "missing_slots_count": 12
+  },
+  "trade_pnl_analysis": {
+    "overall": {
+      "n": 26,
+      "unique_dates": 13,
+      "mean_real_pnl": 20.25,
+      "median_real_pnl": 32.2,
+      "mean_model_pnl": 36.12,
+      "median_model_pnl": 61.7,
+      "mean_gap": -15.87,
+      "median_gap": -15.75,
+      "stdev_gap": 17.7,
+      "mae": 20.1,
+      "rmse": 23.52,
+      "min_gap": -40.0,
+      "max_gap": 17.2,
+      "sign_flip_count": 0,
+      "sign_flip_share": 0.0,
+      "real_win_count": 17,
+      "model_win_count": 17,
+      "cum_real_pnl_sum": 526.4,
+      "cum_model_pnl_sum": 939.1,
+      "cum_gap_sum": -412.7,
+      "compounded_real_pct": 1807.6,
+      "compounded_model_pct": 14570.4,
+      "real_per_contract_usd_sum": 3616.2,
+      "model_per_contract_usd_sum": 5270.0
+    },
+    "overall_excluding_2026_11_09_vix_bug_trade": {
+      "n": 25,
+      "unique_dates": 12,
+      "mean_real_pnl": 18.03,
+      "median_real_pnl": 31.3,
+      "mean_model_pnl": 34.08,
+      "median_model_pnl": 54.7,
+      "mean_gap": -16.05,
+      "median_gap": -17.2,
+      "stdev_gap": 18.04,
+      "mae": 20.45,
+      "rmse": 23.87,
+      "min_gap": -40.0,
+      "max_gap": 17.2,
+      "sign_flip_count": 0,
+      "sign_flip_share": 0.0,
+      "real_win_count": 16,
+      "model_win_count": 16,
+      "cum_real_pnl_sum": 450.8,
+      "cum_model_pnl_sum": 852.0,
+      "cum_gap_sum": -401.2,
+      "compounded_real_pct": 986.3,
+      "compounded_model_pct": 7740.9,
+      "real_per_contract_usd_sum": 3102.12,
+      "model_per_contract_usd_sum": 4748.0
+    },
+    "by_ticker": {
+      "QQQ": {
+        "n": 26,
+        "unique_dates": 13,
+        "mean_real_pnl": 20.25,
+        "median_real_pnl": 32.2,
+        "mean_model_pnl": 36.12,
+        "median_model_pnl": 61.7,
+        "mean_gap": -15.87,
+        "median_gap": -15.75,
+        "stdev_gap": 17.7,
+        "mae": 20.1,
+        "rmse": 23.52,
+        "min_gap": -40.0,
+        "max_gap": 17.2,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 17,
+        "model_win_count": 17,
+        "cum_real_pnl_sum": 526.4,
+        "cum_model_pnl_sum": 939.1,
+        "cum_gap_sum": -412.7,
+        "compounded_real_pct": 1807.6,
+        "compounded_model_pct": 14570.4,
+        "real_per_contract_usd_sum": 3616.2,
+        "model_per_contract_usd_sum": 5270.0
+      },
+      "SPY": {
+        "n": 0
+      }
+    },
+    "by_track_family": {
+      "3층": {
+        "n": 6,
+        "unique_dates": 6,
+        "mean_real_pnl": 0.52,
+        "median_real_pnl": -0.25,
+        "mean_model_pnl": 11.93,
+        "median_model_pnl": 9.7,
+        "mean_gap": -11.42,
+        "median_gap": -10.75,
+        "stdev_gap": 15.85,
+        "mae": 15.42,
+        "rmse": 18.43,
+        "min_gap": -36.2,
+        "max_gap": 12.0,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 3,
+        "model_win_count": 3,
+        "cum_real_pnl_sum": 3.1,
+        "cum_model_pnl_sum": 71.6,
+        "cum_gap_sum": -68.5,
+        "compounded_real_pct": -6.8,
+        "compounded_model_pct": 51.5,
+        "real_per_contract_usd_sum": 7.16,
+        "model_per_contract_usd_sum": 381.0
+      },
+      "모멘텀": {
+        "n": 6,
+        "unique_dates": 6,
+        "mean_real_pnl": 11.25,
+        "median_real_pnl": -3.6,
+        "mean_model_pnl": 14.8,
+        "median_model_pnl": 0.05,
+        "mean_gap": -3.55,
+        "median_gap": -2.8,
+        "stdev_gap": 18.4,
+        "mae": 15.18,
+        "rmse": 17.17,
+        "min_gap": -31.5,
+        "max_gap": 17.2,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 3,
+        "model_win_count": 3,
+        "cum_real_pnl_sum": 67.5,
+        "cum_model_pnl_sum": 88.8,
+        "cum_gap_sum": -21.3,
+        "compounded_real_pct": 1.5,
+        "compounded_model_pct": -24.5,
+        "real_per_contract_usd_sum": 416.4,
+        "model_per_contract_usd_sum": 490.0
+      },
+      "이전갭필": {
+        "n": 14,
+        "unique_dates": 3,
+        "mean_real_pnl": 32.56,
+        "median_real_pnl": 42.95,
+        "mean_model_pnl": 55.62,
+        "median_model_pnl": 73.7,
+        "mean_gap": -23.06,
+        "median_gap": -29.35,
+        "stdev_gap": 15.51,
+        "mae": 24.22,
+        "rmse": 27.48,
+        "min_gap": -40.0,
+        "max_gap": 5.3,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 11,
+        "model_win_count": 11,
+        "cum_real_pnl_sum": 455.8,
+        "cum_model_pnl_sum": 778.7,
+        "cum_gap_sum": -322.9,
+        "compounded_real_pct": 1915.3,
+        "compounded_model_pct": 12723.0,
+        "real_per_contract_usd_sum": 3192.64,
+        "model_per_contract_usd_sum": 4399.0
+      }
+    },
+    "by_individual_track": {
+      "3층": {
+        "n": 6,
+        "unique_dates": 6,
+        "mean_real_pnl": 0.52,
+        "median_real_pnl": -0.25,
+        "mean_model_pnl": 11.93,
+        "median_model_pnl": 9.7,
+        "mean_gap": -11.42,
+        "median_gap": -10.75,
+        "stdev_gap": 15.85,
+        "mae": 15.42,
+        "rmse": 18.43,
+        "min_gap": -36.2,
+        "max_gap": 12.0,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 3,
+        "model_win_count": 3,
+        "cum_real_pnl_sum": 3.1,
+        "cum_model_pnl_sum": 71.6,
+        "cum_gap_sum": -68.5,
+        "compounded_real_pct": -6.8,
+        "compounded_model_pct": 51.5,
+        "real_per_contract_usd_sum": 7.16,
+        "model_per_contract_usd_sum": 381.0
+      },
+      "모멘텀": {
+        "n": 6,
+        "unique_dates": 6,
+        "mean_real_pnl": 11.25,
+        "median_real_pnl": -3.6,
+        "mean_model_pnl": 14.8,
+        "median_model_pnl": 0.05,
+        "mean_gap": -3.55,
+        "median_gap": -2.8,
+        "stdev_gap": 18.4,
+        "mae": 15.18,
+        "rmse": 17.17,
+        "min_gap": -31.5,
+        "max_gap": 17.2,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 3,
+        "model_win_count": 3,
+        "cum_real_pnl_sum": 67.5,
+        "cum_model_pnl_sum": 88.8,
+        "cum_gap_sum": -21.3,
+        "compounded_real_pct": 1.5,
+        "compounded_model_pct": -24.5,
+        "real_per_contract_usd_sum": 416.4,
+        "model_per_contract_usd_sum": 490.0
+      },
+      "이전갭필 15m|1m": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 45.6,
+        "median_real_pnl": 45.6,
+        "mean_model_pnl": 77.7,
+        "median_model_pnl": 77.7,
+        "mean_gap": -32.1,
+        "median_gap": -32.1,
+        "stdev_gap": 10.47,
+        "mae": 32.1,
+        "rmse": 32.94,
+        "min_gap": -39.5,
+        "max_gap": -24.7,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 2,
+        "model_win_count": 2,
+        "cum_real_pnl_sum": 91.2,
+        "cum_model_pnl_sum": 155.4,
+        "cum_gap_sum": -64.2,
+        "compounded_real_pct": 111.6,
+        "compounded_model_pct": 215.8,
+        "real_per_contract_usd_sum": 629.78,
+        "model_per_contract_usd_sum": 843.0
+      },
+      "이전갭필 15m|now": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 41.65,
+        "median_real_pnl": 41.65,
+        "mean_model_pnl": 75.7,
+        "median_model_pnl": 75.7,
+        "mean_gap": -34.05,
+        "median_gap": -34.05,
+        "stdev_gap": 6.01,
+        "mae": 34.05,
+        "rmse": 34.31,
+        "min_gap": -38.3,
+        "max_gap": -29.8,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 2,
+        "model_win_count": 2,
+        "cum_real_pnl_sum": 83.3,
+        "cum_model_pnl_sum": 151.4,
+        "cum_gap_sum": -68.1,
+        "compounded_real_pct": 99.6,
+        "compounded_model_pct": 208.3,
+        "real_per_contract_usd_sum": 566.68,
+        "model_per_contract_usd_sum": 820.0
+      },
+      "이전갭필 15m|take": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 45.6,
+        "median_real_pnl": 45.6,
+        "mean_model_pnl": 80.15,
+        "median_model_pnl": 80.15,
+        "mean_gap": -34.55,
+        "median_gap": -34.55,
+        "stdev_gap": 7.71,
+        "mae": 34.55,
+        "rmse": 34.98,
+        "min_gap": -40.0,
+        "max_gap": -29.1,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 2,
+        "model_win_count": 2,
+        "cum_real_pnl_sum": 91.2,
+        "cum_model_pnl_sum": 160.3,
+        "cum_gap_sum": -69.1,
+        "compounded_real_pct": 111.6,
+        "compounded_model_pct": 223.2,
+        "real_per_contract_usd_sum": 629.78,
+        "model_per_contract_usd_sum": 871.0
+      },
+      "이전갭필 15m|vwap": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 60.95,
+        "median_real_pnl": 60.95,
+        "mean_model_pnl": 82.35,
+        "median_model_pnl": 82.35,
+        "mean_gap": -21.4,
+        "median_gap": -21.4,
+        "stdev_gap": 11.6,
+        "mae": 21.4,
+        "rmse": 22.92,
+        "min_gap": -29.6,
+        "max_gap": -13.2,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 2,
+        "model_win_count": 2,
+        "cum_real_pnl_sum": 121.9,
+        "cum_model_pnl_sum": 164.7,
+        "cum_gap_sum": -42.8,
+        "compounded_real_pct": 155.3,
+        "compounded_model_pct": 224.9,
+        "real_per_contract_usd_sum": 878.85,
+        "model_per_contract_usd_sum": 1041.0
+      },
+      "이전갭필 1h|now": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 1.75,
+        "median_real_pnl": 1.75,
+        "mean_model_pnl": 14.35,
+        "median_model_pnl": 14.35,
+        "mean_gap": -12.6,
+        "median_gap": -12.6,
+        "stdev_gap": 25.31,
+        "mae": 17.9,
+        "rmse": 21.89,
+        "min_gap": -30.5,
+        "max_gap": 5.3,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 1,
+        "model_win_count": 1,
+        "cum_real_pnl_sum": 3.5,
+        "cum_model_pnl_sum": 28.7,
+        "cum_gap_sum": -25.2,
+        "compounded_real_pct": -20.0,
+        "compounded_model_pct": -13.4,
+        "real_per_contract_usd_sum": 15.33,
+        "model_per_contract_usd_sum": 121.0
+      },
+      "이전갭필 1h|vwap": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": -5.6,
+        "median_real_pnl": -5.6,
+        "mean_model_pnl": 6.9,
+        "median_model_pnl": 6.9,
+        "mean_gap": -12.5,
+        "median_gap": -12.5,
+        "stdev_gap": 20.08,
+        "mae": 14.2,
+        "rmse": 18.92,
+        "min_gap": -26.7,
+        "max_gap": 1.7,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 1,
+        "model_win_count": 1,
+        "cum_real_pnl_sum": -11.2,
+        "cum_model_pnl_sum": 13.8,
+        "cum_gap_sum": -25.0,
+        "compounded_real_pct": -35.9,
+        "compounded_model_pct": -26.9,
+        "real_per_contract_usd_sum": 7.21,
+        "model_per_contract_usd_sum": 153.0
+      },
+      "이전갭필 5m|vwap": {
+        "n": 2,
+        "unique_dates": 2,
+        "mean_real_pnl": 37.95,
+        "median_real_pnl": 37.95,
+        "mean_model_pnl": 52.2,
+        "median_model_pnl": 52.2,
+        "mean_gap": -14.25,
+        "median_gap": -14.25,
+        "stdev_gap": 21.71,
+        "mae": 15.35,
+        "rmse": 20.94,
+        "min_gap": -29.6,
+        "max_gap": 1.1,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 1,
+        "model_win_count": 1,
+        "cum_real_pnl_sum": 75.9,
+        "cum_model_pnl_sum": 104.4,
+        "cum_gap_sum": -28.5,
+        "compounded_real_pct": 72.3,
+        "compounded_model_pct": 98.2,
+        "real_per_contract_usd_sum": 465.01,
+        "model_per_contract_usd_sum": 550.0
+      }
+    },
+    "win_vs_loss_asymmetry": {
+      "model_winning_trades": {
+        "n": 17,
+        "unique_dates": 8,
+        "mean_real_pnl": 45.98,
+        "median_real_pnl": 44.4,
+        "mean_model_pnl": 72.74,
+        "median_model_pnl": 76.3,
+        "mean_gap": -26.76,
+        "median_gap": -29.6,
+        "stdev_gap": 9.61,
+        "mae": 26.76,
+        "rmse": 28.34,
+        "min_gap": -40.0,
+        "max_gap": -11.5,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 17,
+        "model_win_count": 17,
+        "cum_real_pnl_sum": 781.7,
+        "cum_model_pnl_sum": 1236.6,
+        "cum_gap_sum": -454.9,
+        "compounded_real_pct": 50156.8,
+        "compounded_model_pct": 870614.0,
+        "real_per_contract_usd_sum": 5286.37,
+        "model_per_contract_usd_sum": 6907.0
+      },
+      "model_losing_trades": {
+        "n": 9,
+        "unique_dates": 7,
+        "mean_real_pnl": -28.37,
+        "median_real_pnl": -22.3,
+        "mean_model_pnl": -33.06,
+        "median_model_pnl": -34.3,
+        "mean_gap": 4.69,
+        "median_gap": 5.3,
+        "stdev_gap": 8.15,
+        "mae": 7.53,
+        "rmse": 9.0,
+        "min_gap": -7.2,
+        "max_gap": 17.2,
+        "sign_flip_count": 0,
+        "sign_flip_share": 0.0,
+        "real_win_count": 0,
+        "model_win_count": 0,
+        "cum_real_pnl_sum": -255.3,
+        "cum_model_pnl_sum": -297.5,
+        "cum_gap_sum": 42.2,
+        "compounded_real_pct": -96.2,
+        "compounded_model_pct": -98.3,
+        "real_per_contract_usd_sum": -1670.17,
+        "model_per_contract_usd_sum": -1637.0
+      },
+      "wins_overstated_by_25_to_40pp": 11,
+      "losses_improved_count": 7,
+      "mean_gap_improved_losses_pp": 7.86
+    },
+    "entry_price_effect": {
+      "mean_real_entry_usd": 6.82,
+      "mean_model_entry_usd": 5.66,
+      "real_move_on_model_entry_pnl_sum": 650.7,
+      "remaining_gap_to_model_pp": 288.4
+    },
+    "app_iv_source_breakdown": {
+      "vix_x_1_15_trades": 19,
+      "recorded_iv_matches_vix": 18,
+      "missing_entry_iv_filled_from_ledger": 1,
+      "vxn_trades": 7,
+      "vxn_trade_dates": [
+        "2026-11-12",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19"
+      ]
+    },
+    "clustering_warning": "이전갭필 14건은 실제로 단 3거래일(2026-11-10, 2026-11-12, 2026-11-18)에서 여러 변형 트랙이 동시에 진입한 결과이다. 전체 26건도 고유 거래일은 13일뿐이고 SPY 거래는 0건이다."
+  },
+  "sensitivity_repricing": {
+    "bsm_reproduction_check": {
+      "total_trades": 26,
+      "tolerance_pp": 0.2,
+      "within_tolerance_count": 25,
+      "max_p0_diff_usd": 0.01,
+      "max_pnl_diff_pp": 1.8,
+      "non_exact_trades": [
+        {
+          "d": "2026-11-02",
+          "track": "모멘텀",
+          "p0_diff": 0.0,
+          "pnl_diff": -1.8
+        }
+      ],
+      "note": "11월 2일에는 진입 IV 0.2191을 청산까지 고정하면 +25.3%, 당시 청산 VXN 0.2772를 쓰면 기록과 같은 +27.1%였다."
+    },
+    "baseline_recorded_model": {
+      "n": 26,
+      "mean_gap": -15.87,
+      "median_gap": -15.75,
+      "mae": 20.1,
+      "rmse": 23.52,
+      "sign_flip_count": 0,
+      "cum_model_pnl_sum": 939.1,
+      "cum_real_pnl_sum": 526.4,
+      "cum_gap_sum": -412.7,
+      "entry_premium_mean_err_usd": -1.16,
+      "entry_premium_mae_usd": 1.16
+    },
+    "in_sample_scenarios": {
+      "vix_x_1_15_uniform": {
+        "description": "모든 26건에 VXN 대신 일괄 VIX×1.15 적용",
+        "vix_multiplier": 1.15,
+        "n": 26,
+        "mean_gap": -17.05,
+        "median_gap": -15.65,
+        "mae": 21.55,
+        "rmse": 25.48,
+        "mae_reduction_pct": -7.2,
+        "rmse_reduction_pct": -8.3,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 969.7,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -443.3,
+        "entry_premium_mean_err_usd": -1.22,
+        "entry_premium_mae_usd": 1.22,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -10.8,
+            "median_gap": -10.65,
+            "mae": 15.97,
+            "cum_repriced_pnl_sum": 67.9,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": -3.28,
+            "median_gap": -2.75,
+            "mae": 14.92,
+            "cum_repriced_pnl_sum": 87.2,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -25.63,
+            "median_gap": -31.05,
+            "mae": 26.79,
+            "cum_repriced_pnl_sum": 814.6,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "vix_x_2_60_uniform": {
+        "description": "같은 26건에서 고정 VIX × 2.60을 쓴 비교값",
+        "vix_multiplier": 2.6,
+        "n": 26,
+        "mean_gap": -2.89,
+        "median_gap": -3.25,
+        "mae": 6.5,
+        "rmse": 8.82,
+        "mae_reduction_pct": 67.6,
+        "rmse_reduction_pct": 62.5,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 601.5,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -75.1,
+        "entry_premium_mean_err_usd": 0.24,
+        "entry_premium_mae_usd": 0.42,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -5.73,
+            "median_gap": -5.2,
+            "mae": 6.33,
+            "cum_repriced_pnl_sum": 37.5,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 4.4,
+            "median_gap": -0.45,
+            "mae": 8.8,
+            "cum_repriced_pnl_sum": 41.1,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -4.79,
+            "median_gap": -5.1,
+            "mae": 5.59,
+            "cum_repriced_pnl_sum": 522.9,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "fitted_qqq_itm_median": {
+        "description": "VIX × 2.270 (QQQ ITM 중앙 배율 1.974 × 1.15)",
+        "vix_multiplier": 2.2695,
+        "n": 26,
+        "mean_gap": -5.87,
+        "median_gap": -5.55,
+        "mae": 7.93,
+        "rmse": 9.94,
+        "mae_reduction_pct": 60.5,
+        "rmse_reduction_pct": 57.7,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 679.1,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -152.7,
+        "entry_premium_mean_err_usd": -0.15,
+        "entry_premium_mae_usd": 0.38,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -6.8,
+            "median_gap": -6.3,
+            "mae": 8.1,
+            "cum_repriced_pnl_sum": 43.9,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 2.7,
+            "median_gap": -0.2,
+            "mae": 4.67,
+            "cum_repriced_pnl_sum": 51.3,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -9.15,
+            "median_gap": -8.0,
+            "mae": 9.26,
+            "cum_repriced_pnl_sum": 583.9,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "fitted_qqq_atm_median": {
+        "description": "VIX × 2.272 (QQQ ATM 중앙 배율 1.976 × 1.15)",
+        "vix_multiplier": 2.2724,
+        "n": 26,
+        "mean_gap": -5.85,
+        "median_gap": -5.6,
+        "mae": 7.93,
+        "rmse": 9.93,
+        "mae_reduction_pct": 60.5,
+        "rmse_reduction_pct": 57.8,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 678.5,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -152.1,
+        "entry_premium_mean_err_usd": -0.15,
+        "entry_premium_mae_usd": 0.38,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -6.8,
+            "median_gap": -6.3,
+            "mae": 8.1,
+            "cum_repriced_pnl_sum": 43.9,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 2.77,
+            "median_gap": -0.25,
+            "mae": 4.77,
+            "cum_repriced_pnl_sum": 50.9,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -9.14,
+            "median_gap": -8.0,
+            "mae": 9.22,
+            "cum_repriced_pnl_sum": 583.7,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "scale_app_iv_m_by_1_974": {
+        "description": "앱이 실제로 쓴 iv_m(VXN 포함)에 그대로 ×1.974 적용 (VXN 중복 증폭 주의)",
+        "ratio_applied_to_iv_m": 1.9735,
+        "n": 26,
+        "mean_gap": -3.57,
+        "median_gap": -4.0,
+        "mae": 7.07,
+        "rmse": 9.36,
+        "mae_reduction_pct": 64.9,
+        "rmse_reduction_pct": 60.2,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 619.1,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -92.7,
+        "entry_premium_mean_err_usd": 0.05,
+        "entry_premium_mae_usd": 0.4,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -7.28,
+            "median_gap": -6.1,
+            "mae": 7.52,
+            "cum_repriced_pnl_sum": 46.8,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 2.7,
+            "median_gap": -0.2,
+            "mae": 4.67,
+            "cum_repriced_pnl_sum": 51.3,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -4.66,
+            "median_gap": -4.45,
+            "mae": 7.9,
+            "cum_repriced_pnl_sum": 521.0,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "oracle_same_day_0945_real_iv": {
+        "description": "당일 09:45 관측 IV를 진입과 청산에 똑같이 적용했다. 양쪽에서 같은 2.2%p를 빼므로 손익 차이에서 상쇄된다. 장중 IV 하락의 몫은 따로 알 수 없다.",
+        "matched_entry_strike_and_time": 2,
+        "n": 26,
+        "mean_gap": -6.13,
+        "median_gap": -5.25,
+        "mae": 7.45,
+        "rmse": 8.96,
+        "mae_reduction_pct": 62.9,
+        "rmse_reduction_pct": 61.9,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 685.7,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -159.3,
+        "entry_premium_mean_err_usd": -0.25,
+        "entry_premium_mae_usd": 0.29,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -7.8,
+            "median_gap": -7.8,
+            "mae": 9.33,
+            "cum_repriced_pnl_sum": 49.9,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 0.55,
+            "median_gap": 2.1,
+            "mae": 3.35,
+            "cum_repriced_pnl_sum": 64.2,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -8.27,
+            "median_gap": -9.25,
+            "mae": 8.4,
+            "cum_repriced_pnl_sum": 571.6,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      }
+    },
+    "out_of_sample_checks": {
+      "leave_one_day_out_iv": {
+        "QQQ": {
+          "atm": {
+            "n_days": 26,
+            "baseline_mape_pct": 46.7,
+            "lodo_mape_pct": 15.3,
+            "mape_reduction_pct": 67.2,
+            "lodo_vix_mult_range": [
+              2.2724,
+              2.2724
+            ]
+          },
+          "itm": {
+            "n_days": 22,
+            "baseline_mape_pct": 45.95,
+            "lodo_mape_pct": 17.85,
+            "mape_reduction_pct": 61.2,
+            "lodo_vix_mult_range": [
+              2.2207,
+              2.3184
+            ]
+          }
+        },
+        "SPY": {
+          "atm": {
+            "n_days": 26,
+            "baseline_mape_pct": 31.69,
+            "lodo_mape_pct": 19.87,
+            "mape_reduction_pct": 37.3,
+            "lodo_vix_mult_range": [
+              1.446,
+              1.53
+            ]
+          },
+          "itm": {
+            "n_days": 22,
+            "baseline_mape_pct": 29.9,
+            "lodo_mape_pct": 16.62,
+            "mape_reduction_pct": 44.4,
+            "lodo_vix_mult_range": [
+              1.484,
+              1.519
+            ]
+          }
+        }
+      },
+      "leave_one_day_out_trades": {
+        "description": "해당 거래일을 제외한 나머지 IV 날짜들로 QQQ ITM 중앙 배율을 적합해 재평가",
+        "fitted_mult_range": [
+          2.2207,
+          2.3184
+        ],
+        "n": 26,
+        "mean_gap": -6.09,
+        "median_gap": -5.75,
+        "mae": 8.16,
+        "rmse": 10.34,
+        "mae_reduction_pct": 59.4,
+        "rmse_reduction_pct": 56.0,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 684.7,
+        "cum_real_pnl_sum": 526.4,
+        "cum_gap_sum": -158.3,
+        "entry_premium_mean_err_usd": -0.15,
+        "entry_premium_mae_usd": 0.42,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -6.9,
+            "median_gap": -6.2,
+            "mae": 8.07,
+            "cum_repriced_pnl_sum": 44.5,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 6,
+            "mean_gap": 2.7,
+            "median_gap": 0.0,
+            "mae": 4.83,
+            "cum_repriced_pnl_sum": 51.3,
+            "cum_real_pnl_sum": 67.5
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -9.51,
+            "median_gap": -9.4,
+            "mae": 9.62,
+            "cum_repriced_pnl_sum": 588.9,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "chronological_split": {
+        "train_dates_before": "2026-11-13",
+        "train_iv_days_qqq_itm": 8,
+        "train_iv_days_qqq_atm": 13,
+        "train_fitted_vix_mult": {
+          "QQQ_itm": 2.1649,
+          "QQQ_atm": 2.239,
+          "SPY_itm": 1.364,
+          "SPY_atm": 1.329
+        },
+        "test_iv_evaluation": {
+          "test_dates_from": "2026-11-13",
+          "QQQ_itm_n": 14,
+          "QQQ_itm_baseline_mape_pct": 46.52,
+          "QQQ_itm_oos_mape_pct": 14.22,
+          "SPY_itm_n": 14,
+          "SPY_itm_baseline_mape_pct": 31.96,
+          "SPY_itm_oos_mape_pct": 15.8
+        },
+        "test_trades_evaluation": {
+          "test_trade_count": 10,
+          "test_unique_dates": 8,
+          "baseline_mean_gap": -4.68,
+          "baseline_median_gap": -2.25,
+          "baseline_mae": 14.28,
+          "baseline_rmse": 17.9,
+          "oos_repriced": {
+            "n": 10,
+            "mean_gap": -3.72,
+            "median_gap": -1.9,
+            "mae": 5.0,
+            "rmse": 7.75,
+            "mae_reduction_pct": 65.0,
+            "rmse_reduction_pct": 56.7,
+            "sign_flip_count": 0,
+            "cum_repriced_pnl_sum": 3.9,
+            "cum_real_pnl_sum": -33.3,
+            "cum_gap_sum": -37.2,
+            "entry_premium_mean_err_usd": -0.25,
+            "entry_premium_mae_usd": 0.42,
+            "by_family": {
+              "3층": {
+                "n": 5,
+                "mean_gap": -6.92,
+                "median_gap": -5.1,
+                "mae": 8.76,
+                "cum_repriced_pnl_sum": 27.8,
+                "cum_real_pnl_sum": -6.8
+              },
+              "모멘텀": {
+                "n": 4,
+                "mean_gap": -0.85,
+                "median_gap": -0.8,
+                "mae": 1.35,
+                "cum_repriced_pnl_sum": -18.6,
+                "cum_real_pnl_sum": -22.0
+              },
+              "이전갭필": {
+                "n": 1,
+                "mean_gap": 0.8,
+                "median_gap": 0.8,
+                "mae": 0.8,
+                "cum_repriced_pnl_sum": -5.3,
+                "cum_real_pnl_sum": -4.5
+              }
+            }
+          }
+        }
+      },
+      "strict_walk_forward_trades": {
+        "description": "거래일 뉴욕 시각 09:30까지 저장소에 있던 전날까지의 IV만 사용했다. ITM이 3일 미만이면 ATM을 쓰고, ATM도 3일 미만이면 그 거래를 뺐다.",
+        "excluded_trades": [
+          {
+            "date": "2026-11-02",
+            "track": "모멘텀",
+            "available_prior_itm_days": 0,
+            "available_prior_atm_days": 0
+          }
+        ],
+        "evaluated_trades": 25,
+        "evaluated_unique_dates": 12,
+        "fitted_mult_range": [
+          2.1091,
+          2.3431
+        ],
+        "baseline_mae": 20.38,
+        "baseline_rmse": 23.84,
+        "n": 25,
+        "mean_gap": -7.31,
+        "median_gap": -5.8,
+        "mae": 9.37,
+        "rmse": 11.35,
+        "mae_reduction_pct": 54.0,
+        "rmse_reduction_pct": 52.4,
+        "sign_flip_count": 0,
+        "cum_repriced_pnl_sum": 695.2,
+        "cum_real_pnl_sum": 512.5,
+        "cum_gap_sum": -182.7,
+        "entry_premium_mean_err_usd": -0.25,
+        "entry_premium_mae_usd": 0.46,
+        "by_family": {
+          "3층": {
+            "n": 6,
+            "mean_gap": -6.65,
+            "median_gap": -6.45,
+            "mae": 8.18,
+            "cum_repriced_pnl_sum": 43.0,
+            "cum_real_pnl_sum": 3.1
+          },
+          "모멘텀": {
+            "n": 5,
+            "mean_gap": 2.4,
+            "median_gap": -1.9,
+            "mae": 5.76,
+            "cum_repriced_pnl_sum": 41.6,
+            "cum_real_pnl_sum": 53.6
+          },
+          "이전갭필": {
+            "n": 14,
+            "mean_gap": -11.06,
+            "median_gap": -12.3,
+            "mae": 11.17,
+            "cum_repriced_pnl_sum": 610.6,
+            "cum_real_pnl_sum": 455.8
+          }
+        }
+      },
+      "sample_size_verdict": "표본이 작다(IV 27거래일·5주 단일 레짐, 거래 26건·고유 13거래일, SPY 실거래 0건, 시간 분할 테스트 구간 거래는 10건·고유 8일뿐). 방향성(현재 모델 IV가 실가 대비 약 절반 수준으로 과소추정됨)은 압도적으로 일관되지만, 소수점 둘째 자리 수준의 정밀한 최종 배율을 확정하거나 레짐 변화(저변동성 장세 등)까지 보장하기에는 표본이 부족하다."
+    },
+    "per_trade_details": [
+      {
+        "d": "2026-11-02",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 690.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.04,
+        "model_p0": 5.35,
+        "lodo_p0": 6.41,
+        "real_pnl": 13.9,
+        "model_pnl": 27.1,
+        "gap": -13.2,
+        "itm_fit_pnl": 14.2,
+        "itm_fit_gap": -0.3,
+        "lodo_pnl": 14.2,
+        "lodo_gap": -0.3,
+        "oracle_pnl": 18.3,
+        "oracle_gap": -4.4
+      },
+      {
+        "d": "2026-11-09",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 665.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.8,
+        "model_p0": 5.99,
+        "lodo_p0": 7.55,
+        "real_pnl": 75.6,
+        "model_pnl": 87.1,
+        "gap": -11.5,
+        "itm_fit_pnl": 55.5,
+        "itm_fit_gap": 20.1,
+        "lodo_pnl": 54.2,
+        "lodo_gap": 21.4,
+        "oracle_pnl": 71.8,
+        "oracle_gap": 3.8
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 15m|1m",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 670.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.6,
+        "model_p0": 5.36,
+        "lodo_p0": 6.49,
+        "real_pnl": 39.6,
+        "model_pnl": 79.1,
+        "gap": -39.5,
+        "itm_fit_pnl": 55.2,
+        "itm_fit_gap": -15.6,
+        "lodo_pnl": 54.3,
+        "lodo_gap": -14.7,
+        "oracle_pnl": 58.3,
+        "oracle_gap": -18.7
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 15m|now",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 670.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.6,
+        "model_p0": 5.36,
+        "lodo_p0": 6.49,
+        "real_pnl": 52.0,
+        "model_pnl": 81.8,
+        "gap": -29.8,
+        "itm_fit_pnl": 56.9,
+        "itm_fit_gap": -4.9,
+        "lodo_pnl": 56.0,
+        "lodo_gap": -4.0,
+        "oracle_pnl": 60.0,
+        "oracle_gap": -8.0
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 15m|take",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 670.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.6,
+        "model_p0": 5.36,
+        "lodo_p0": 6.49,
+        "real_pnl": 39.6,
+        "model_pnl": 68.7,
+        "gap": -29.1,
+        "itm_fit_pnl": 47.6,
+        "itm_fit_gap": -8.0,
+        "lodo_pnl": 46.6,
+        "lodo_gap": -7.0,
+        "oracle_pnl": 50.1,
+        "oracle_gap": -10.5
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 15m|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 667.0,
+        "used_vxn_in_app": false,
+        "real_p0": 9.03,
+        "model_p0": 8.19,
+        "lodo_p0": 8.85,
+        "real_pnl": 41.5,
+        "model_pnl": 54.7,
+        "gap": -13.2,
+        "itm_fit_pnl": 45.5,
+        "itm_fit_gap": -4.0,
+        "lodo_pnl": 45.0,
+        "lodo_gap": -3.5,
+        "oracle_pnl": 47.1,
+        "oracle_gap": -5.6
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 1h|now",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 671.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.39,
+        "model_p0": 5.71,
+        "lodo_p0": 6.65,
+        "real_pnl": -46.8,
+        "model_pnl": -52.1,
+        "gap": 5.3,
+        "itm_fit_pnl": -40.7,
+        "itm_fit_gap": -6.1,
+        "lodo_pnl": -40.4,
+        "lodo_gap": -6.4,
+        "oracle_pnl": -42.0,
+        "oracle_gap": -4.8
+      },
+      {
+        "d": "2026-11-10",
+        "track": "이전갭필 1h|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 672.0,
+        "used_vxn_in_app": false,
+        "real_p0": 5.58,
+        "model_p0": 4.81,
+        "lodo_p0": 5.91,
+        "real_pnl": -55.6,
+        "model_pnl": -57.3,
+        "gap": 1.7,
+        "itm_fit_pnl": -43.2,
+        "itm_fit_gap": -12.4,
+        "lodo_pnl": -42.8,
+        "lodo_gap": -12.8,
+        "oracle_pnl": -44.8,
+        "oracle_gap": -10.8
+      },
+      {
+        "d": "2026-11-11",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 680.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.36,
+        "model_p0": 5.42,
+        "lodo_p0": 6.43,
+        "real_pnl": 9.9,
+        "model_pnl": 27.1,
+        "gap": -17.2,
+        "itm_fit_pnl": 17.5,
+        "itm_fit_gap": -7.6,
+        "lodo_pnl": 17.2,
+        "lodo_gap": -7.3,
+        "oracle_pnl": 22.3,
+        "oracle_gap": -12.4
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 15m|1m",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 681.0,
+        "used_vxn_in_app": false,
+        "real_p0": 7.14,
+        "model_p0": 5.49,
+        "lodo_p0": 6.37,
+        "real_pnl": 51.6,
+        "model_pnl": 76.3,
+        "gap": -24.7,
+        "itm_fit_pnl": 53.9,
+        "itm_fit_gap": -2.3,
+        "lodo_pnl": 54.8,
+        "lodo_gap": -3.2,
+        "oracle_pnl": 51.4,
+        "oracle_gap": 0.2
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 15m|now",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 681.0,
+        "used_vxn_in_app": false,
+        "real_p0": 7.14,
+        "model_p0": 5.49,
+        "lodo_p0": 6.37,
+        "real_pnl": 31.3,
+        "model_pnl": 69.6,
+        "gap": -38.3,
+        "itm_fit_pnl": 48.6,
+        "itm_fit_gap": -17.3,
+        "lodo_pnl": 49.4,
+        "lodo_gap": -18.1,
+        "oracle_pnl": 46.0,
+        "oracle_gap": -14.7
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 15m|take",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 681.0,
+        "used_vxn_in_app": false,
+        "real_p0": 7.14,
+        "model_p0": 5.49,
+        "lodo_p0": 6.37,
+        "real_pnl": 51.6,
+        "model_pnl": 91.6,
+        "gap": -40.0,
+        "itm_fit_pnl": 66.2,
+        "itm_fit_gap": -14.6,
+        "lodo_pnl": 67.3,
+        "lodo_gap": -15.7,
+        "oracle_pnl": 63.1,
+        "oracle_gap": -11.5
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 15m|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 679.0,
+        "used_vxn_in_app": true,
+        "real_p0": 6.27,
+        "model_p0": 5.39,
+        "lodo_p0": 6.01,
+        "real_pnl": 80.4,
+        "model_pnl": 110.0,
+        "gap": -29.6,
+        "itm_fit_pnl": 88.4,
+        "itm_fit_gap": -8.0,
+        "lodo_pnl": 89.8,
+        "lodo_gap": -9.4,
+        "oracle_pnl": 85.0,
+        "oracle_gap": -4.6
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 1h|now",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 681.0,
+        "used_vxn_in_app": true,
+        "real_p0": 6.25,
+        "model_p0": 5.17,
+        "lodo_p0": 5.78,
+        "real_pnl": 50.3,
+        "model_pnl": 80.8,
+        "gap": -30.5,
+        "itm_fit_pnl": 63.8,
+        "itm_fit_gap": -13.5,
+        "lodo_pnl": 64.9,
+        "lodo_gap": -14.6,
+        "oracle_pnl": 61.2,
+        "oracle_gap": -10.9
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 1h|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 680.0,
+        "used_vxn_in_app": true,
+        "real_p0": 7.15,
+        "model_p0": 6.03,
+        "lodo_p0": 6.55,
+        "real_pnl": 44.4,
+        "model_pnl": 71.1,
+        "gap": -26.7,
+        "itm_fit_pnl": 58.6,
+        "itm_fit_gap": -14.2,
+        "lodo_pnl": 59.5,
+        "lodo_gap": -15.1,
+        "oracle_pnl": 56.4,
+        "oracle_gap": -12.0
+      },
+      {
+        "d": "2026-11-12",
+        "track": "이전갭필 5m|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 679.0,
+        "used_vxn_in_app": true,
+        "real_p0": 6.27,
+        "model_p0": 5.39,
+        "lodo_p0": 6.01,
+        "real_pnl": 80.4,
+        "model_pnl": 110.0,
+        "gap": -29.6,
+        "itm_fit_pnl": 88.4,
+        "itm_fit_gap": -8.0,
+        "lodo_pnl": 89.8,
+        "lodo_gap": -9.4,
+        "oracle_pnl": 85.0,
+        "oracle_gap": -4.6
+      },
+      {
+        "d": "2026-11-16",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "put",
+        "K": 677.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.5,
+        "model_p0": 5.29,
+        "lodo_p0": 6.35,
+        "real_pnl": 79.2,
+        "model_pnl": 110.7,
+        "gap": -31.5,
+        "itm_fit_pnl": 77.2,
+        "itm_fit_gap": 2.0,
+        "lodo_pnl": 78.3,
+        "lodo_gap": 0.9,
+        "oracle_pnl": 75.5,
+        "oracle_gap": 3.7
+      },
+      {
+        "d": "2026-11-17",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 656.0,
+        "used_vxn_in_app": true,
+        "real_p0": 6.46,
+        "model_p0": 5.51,
+        "lodo_p0": 6.64,
+        "real_pnl": -22.3,
+        "model_pnl": -34.3,
+        "gap": 12.0,
+        "itm_fit_pnl": -26.2,
+        "itm_fit_gap": 3.9,
+        "lodo_pnl": -25.8,
+        "lodo_gap": 3.5,
+        "oracle_pnl": -26.9,
+        "oracle_gap": 4.6
+      },
+      {
+        "d": "2026-11-18",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 653.0,
+        "used_vxn_in_app": true,
+        "real_p0": 7.17,
+        "model_p0": 5.73,
+        "lodo_p0": 6.78,
+        "real_pnl": -17.1,
+        "model_pnl": -9.9,
+        "gap": -7.2,
+        "itm_fit_pnl": -9.4,
+        "itm_fit_gap": -7.7,
+        "lodo_pnl": -9.4,
+        "lodo_gap": -7.7,
+        "oracle_pnl": -9.3,
+        "oracle_gap": -7.8
+      },
+      {
+        "d": "2026-11-18",
+        "track": "이전갭필 5m|vwap",
+        "family": "이전갭필",
+        "tk": "QQQ",
+        "side": "put",
+        "K": 665.0,
+        "used_vxn_in_app": false,
+        "real_p0": 8.69,
+        "model_p0": 7.73,
+        "lodo_p0": 8.76,
+        "real_pnl": -4.5,
+        "model_pnl": -5.6,
+        "gap": 1.1,
+        "itm_fit_pnl": -5.3,
+        "itm_fit_gap": 0.8,
+        "lodo_pnl": -5.3,
+        "lodo_gap": 0.8,
+        "oracle_pnl": -5.2,
+        "oracle_gap": 0.7
+      },
+      {
+        "d": "2026-11-19",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 666.0,
+        "used_vxn_in_app": true,
+        "real_p0": 7.52,
+        "model_p0": 5.46,
+        "lodo_p0": 6.43,
+        "real_pnl": -7.8,
+        "model_pnl": -2.2,
+        "gap": -5.6,
+        "itm_fit_pnl": -2.8,
+        "itm_fit_gap": -5.0,
+        "lodo_pnl": -2.7,
+        "lodo_gap": -5.1,
+        "oracle_pnl": -2.9,
+        "oracle_gap": -4.9
+      },
+      {
+        "d": "2026-11-20",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "put",
+        "K": 641.0,
+        "used_vxn_in_app": false,
+        "real_p0": 8.37,
+        "model_p0": 6.0,
+        "lodo_p0": 7.63,
+        "real_pnl": -38.3,
+        "model_pnl": -55.5,
+        "gap": 17.2,
+        "itm_fit_pnl": -38.2,
+        "itm_fit_gap": -0.1,
+        "lodo_pnl": -38.6,
+        "lodo_gap": 0.3,
+        "oracle_pnl": -34.3,
+        "oracle_gap": -4.0
+      },
+      {
+        "d": "2026-11-27",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 632.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.78,
+        "model_p0": 5.5,
+        "lodo_p0": 6.16,
+        "real_pnl": 33.1,
+        "model_pnl": 69.3,
+        "gap": -36.2,
+        "itm_fit_pnl": 53.0,
+        "itm_fit_gap": -19.9,
+        "lodo_pnl": 53.8,
+        "lodo_gap": -20.7,
+        "oracle_pnl": 51.6,
+        "oracle_gap": -18.5
+      },
+      {
+        "d": "2026-11-30",
+        "track": "3층",
+        "family": "3층",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 650.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.18,
+        "model_p0": 5.12,
+        "lodo_p0": 6.55,
+        "real_pnl": 7.3,
+        "model_pnl": 21.6,
+        "gap": -14.3,
+        "itm_fit_pnl": 11.8,
+        "itm_fit_gap": -4.5,
+        "lodo_pnl": 11.4,
+        "lodo_gap": -4.1,
+        "oracle_pnl": 15.1,
+        "oracle_gap": -7.8
+      },
+      {
+        "d": "2026-11-30",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "call",
+        "K": 651.0,
+        "used_vxn_in_app": false,
+        "real_p0": 6.72,
+        "model_p0": 5.72,
+        "lodo_p0": 7.09,
+        "real_pnl": -21.1,
+        "model_pnl": -27.0,
+        "gap": 5.9,
+        "itm_fit_pnl": -19.6,
+        "itm_fit_gap": -1.5,
+        "lodo_pnl": -19.4,
+        "lodo_gap": -1.7,
+        "oracle_pnl": -22.1,
+        "oracle_gap": 1.0
+      },
+      {
+        "d": "2026-12-02",
+        "track": "모멘텀",
+        "family": "모멘텀",
+        "tk": "QQQ",
+        "side": "put",
+        "K": 670.0,
+        "used_vxn_in_app": false,
+        "real_p0": 5.6,
+        "model_p0": 5.14,
+        "lodo_p0": 6.3,
+        "real_pnl": -41.8,
+        "model_pnl": -53.6,
+        "gap": 11.8,
+        "itm_fit_pnl": -37.8,
+        "itm_fit_gap": -4.0,
+        "lodo_pnl": -37.4,
+        "lodo_gap": -4.4,
+        "oracle_pnl": -45.0,
+        "oracle_gap": 3.2
+      }
+    ]
+  }
+}
