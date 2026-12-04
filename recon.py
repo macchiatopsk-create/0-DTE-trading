@@ -89,6 +89,13 @@ def _option_leg(oside, ep, t_in, exit_px, t_out, iv, spot_in=None, *, d=None):
     return K, prem, ex, round((ex / prem - 1) * 100, 1), round((ex - prem) * 100, 2)
 
 
+def _record_shadow_leg(trade, day, vix_open, entry_spot, exit_spot):
+    entry_time = dt.datetime.combine(day, dt.time.fromisoformat(trade["at"]))
+    exit_time = dt.datetime.combine(day, dt.time.fromisoformat(trade["exit_at"]))
+    trade.update(A.shadow_entry("QQQ", vix_open, trade["opt_side"], trade["strike"], entry_time, entry_spot))
+    trade.update(A.shadow_exit(trade, exit_time, exit_spot))
+
+
 def _missed(log, dstr, d, ref_hm, grace_min=4):
     """그날 앱이 기준 시각에 깨어 있지 못했는가."""
     if d < OUTAGE_START:
@@ -227,7 +234,7 @@ def recon_mom(g, sgn, t_ref):
 
 
 # ───────────────────────── 3층 ─────────────────────────
-def recon_l3(px, d, iv):
+def recon_l3(px, d, iv, *, vix_open=None):
     """3층 하루 재생 (L1·L2 통과한 날만 호출). 10:05부터 5분 폴링으로 VWAP -1σ 터치를 기다렸다가 ITM 콜.
     청산: TP1(VWAP 도달, 가치 50%) → 러너 +1σ / 손절 당일저점 / 11:30 컷. 반환 dict 또는 None(터치 없음)."""
     days = sorted({x.date() for x in px.index if x.date() <= d})[-3:]
@@ -237,7 +244,8 @@ def recon_l3(px, d, iv):
     pos = None
     for j in range(6, len(today)):
         ts = today.index[j]
-        tc = (ts + pd.Timedelta(minutes=5)).time()
+        when = ts + pd.Timedelta(minutes=5)
+        tc = when.time()
         try:
             st, _, _ = A.session_state(base[base.index <= ts])
         except ValueError:
@@ -258,10 +266,12 @@ def recon_l3(px, d, iv):
                        stop_px=round(st.get("day_lo", px_) * 0.9995, 2), score=st["score"],
                        gap=round(st["gap"], 2), rsi=round(st["rsi"], 1), dev=round(st["dev"], 2),
                        tp1_prem=None, tp1_time=None)
+            pos.update(A.shadow_entry("QQQ", vix_open, "call", K, when, px_))
             continue
         cur = round(bsm("c", px_, pos["strike"], _tau(_hm(tc), d), iv), 2)
         if not pos["tp1_prem"] and px_ >= w and cur > 0:
             pos["tp1_prem"], pos["tp1_time"] = cur, _hm(tc)
+            pos.update(A.shadow_tp1(pos, when, px_))
         reason = None
         if px_ <= pos["stop_px"]:
             reason = "STOP(당일저점)" if not pos["tp1_prem"] else "STOP_AFTER_TP1"
@@ -277,6 +287,7 @@ def recon_l3(px, d, iv):
             pos.update(exit_time=_hm(tc), exit_px=round(px_, 2), exit_premium=cur, eff_exit=eff,
                        pnl_pct=round((eff / pos["premium"] - 1) * 100, 1),
                        pnl_usd=round((eff - pos["premium"]) * 100, 2), reason=reason)
+            pos.update(A.shadow_exit(pos, when, px_))
             return pos
     return None
 
@@ -482,6 +493,7 @@ def main(market=None, now=None):
                     tr["skips"] = keep + [dict(d=dstr, reason=reason, cover=round(x["cover"], 2),
                                                gap=round(gp, 3), at=A.GAP_TF_TIME[tf], recon=True)]
                     tr["done"][dstr] = True
+                    A.record_model_versions(log, dstr)
                 if x["cover"] >= A.GAP_COVER_MAX:
                     _skip("이미 메움(커버≥1.0)"); continue
                 if x["cover"] < A.GAP_COVER_MIN:               # 커버 미달 — 라이브도 기록을 남기지 않는다
@@ -507,9 +519,11 @@ def main(market=None, now=None):
                            mfe_prem_t=None, filled=bool(x["filled"]), fill_t=x["fill_t"], res=x["res"] + TAG,
                            exit=round(x["exit_px"], 2), exit_at=x["exit_at"], exit_premium=ex,
                            pnl_pct=pct, per_contract=per, ux=round(ux, 3), contracts={})
+                _record_shadow_leg(rec, d, vopen.get(d), x["spot"], x["exit_px"])
                 tr["skips"] = keep
                 tr["trades"].append(rec)
                 tr["done"][dstr] = True
+                A.record_model_versions(log, dstr)
                 added += 1
                 rep.append(f"  {d} 갭필[{tk}] 갭{gp:+.2f}% 커버{x['cover']:.2f} → {oside.upper()} {K:.0f} "
                            f"@${prem:.2f} {x['at']} · {x['res']} {x['exit_at']} · {pct:+.1f}% (기초 {ux:+.3f}%)")
@@ -531,6 +545,7 @@ def main(market=None, now=None):
                     mtr["skips"] = mkeep + [dict(d=dstr, reason="VIX역행", gap=round(gp, 3), vchg=round(vc, 2),
                                                  cover=round(xg["cover"], 2), recon=True)]
                     mtr["done"][dstr] = "veto"
+                    A.record_model_versions(log, dstr)
                 elif leg is not None:
                     K, prem, ex, pct, per = leg
                     ux = ((mm["exit_px"] - mm["ep"]) / mm["ep"] * 100) if sgn > 0 else ((mm["ep"] - mm["exit_px"]) / mm["ep"] * 100)
@@ -543,9 +558,11 @@ def main(market=None, now=None):
                                filled=False, fill_t=None, res=mm["res"] + TAG, exit=round(mm["exit_px"], 2),
                                exit_at=mm["exit_at"], exit_premium=ex, pnl_pct=pct, per_contract=per,
                                ux=round(ux, 3), contracts={})
+                    _record_shadow_leg(rec, d, vopen.get(d), mm["ep"], mm["exit_px"])
                     mtr["skips"] = mkeep
                     mtr["trades"].append(rec)
                     mtr["done"][dstr] = True
+                    A.record_model_versions(log, dstr)
                     added += 1
                     rep.append(f"  {d} 모멘텀 갭{gp:+.2f}% 커버{xg['cover']:.2f} VIX{vc:+.1f}% → {oside.upper()} {K:.0f} "
                                f"@${prem:.2f} · {mm['res']} {mm['exit_at']} · {pct:+.1f}% (기초 {ux:+.3f}%)")
@@ -564,7 +581,7 @@ def main(market=None, now=None):
             elif pp <= A.PM_POS_MIN:
                 v.update(res=f"NO-GO · L2 프리마켓 위치 {pp:.2f} ≤ {A.PM_POS_MIN}", final=True)
             else:
-                p3 = recon_l3(px, d, iv)
+                p3 = recon_l3(px, d, iv, vix_open=vopen.get(d))
                 if p3 is None:
                     v.update(res="L1·L2 통과 · 11:30까지 VWAP -1σ 터치 없음", final=True)
                 else:
@@ -578,6 +595,8 @@ def main(market=None, now=None):
                     rep.append(f"  {d} 3층 L1 {vp:.0f}% · L2 {pp:.2f} → CALL {p3['strike']:.0f} @${p3['premium']:.2f} "
                                f"{p3['entry_time']} · {p3['reason']} {p3['exit_time']} · {p3['pnl_pct']:+.1f}%")
             l3v[dstr] = v
+            if v.get("final"):
+                A.record_model_versions(log, dstr)
 
     n_rt = to_rt_basis(log, px, lambda d: ivm.get(d) or (vopen.get(d, 16.0) * 1.15 / 100))
     if n_rt:
