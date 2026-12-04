@@ -1,10 +1,18 @@
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
 
 import odte
 import recon
+
+
+@pytest.fixture
+def decision_clock(monkeypatch):
+    clock = Mock(wraps=odte.dt)
+    clock.datetime.now.return_value = datetime(2026, 11, 11, 9, 45, tzinfo=odte.NY)
+    monkeypatch.setattr(odte, "dt", clock)
 
 
 def opening_bars(open_px, decision_px, previous_range=40):
@@ -27,7 +35,7 @@ def opening_bars(open_px, decision_px, previous_range=40):
     (990, 994, 40, 0, "call", 0.4, 0.15, True),
     (990, 994, 30, 0, "call", 0.4, 0.2, False),
 ])
-def test_gap_signal_to_v2_entry(open_px, close, prior_range, vix, side, cover, rv, ok):
+def test_gap_signal_to_v2_entry(open_px, close, prior_range, vix, side, cover, rv, ok, decision_clock):
     bars = opening_bars(open_px, close, prior_range)
     signal = odte.gap_signal(bars, {})
     result = odte.v2_check("QQQ", signal, bars, vix)
@@ -36,7 +44,7 @@ def test_gap_signal_to_v2_entry(open_px, close, prior_range, vix, side, cover, r
     assert (result["cover"], result["rv"], result["ok"], result["wait"]) == (cover, rv, ok, False)
 
 
-def test_missing_decision_bar_waits_and_gap_ceiling_is_exclusive():
+def test_missing_decision_bar_waits_and_gap_ceiling_is_exclusive(decision_clock):
     bars = opening_bars(1010, 1006).iloc[:-1]
     result = odte.v2_check("QQQ", odte.gap_signal(bars, {}), bars, 0)
     assert (result["ok"], result["wait"]) == (False, True)
@@ -75,8 +83,6 @@ def test_reconstructed_gap_uses_completed_bar_and_trailing_exit():
                           exit_px=1002, exit_at="09:50", filled=True, fill_t="09:45")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="조기 폐장일 소급 갭필은 12:30 컷 대신 고정된 14:00을 기록한다.")
 def test_reconstructed_gap_cuts_at_early_close_deadline():
     # A filled put stays below its trailing stop through the last available bar.
     bars = pd.DataFrame({"High": 100.0, "Low": 100.0, "Close": 100.0},
@@ -84,3 +90,20 @@ def test_reconstructed_gap_cuts_at_early_close_deadline():
                                             freq="5min", tz=odte.NY))
     result = recon._manage_gap(bars, 100, 1)
     assert (result["res"], result["exit_at"]) == ("CUT", "12:30")
+
+
+@pytest.mark.parametrize(("last_bar", "exit_at", "exit_px"), [
+    ("12:55", "12:30", 100.05),  # 12:25 bar closes at the half-day cut.
+    ("12:10", "12:15", 100.0),   # Truncated feed ends before the cut.
+])
+def test_reconstructed_gap_and_momentum_cut_on_last_used_bar(last_bar, exit_at, exit_px):
+    index = pd.date_range("2026-11-27 09:30", f"2026-11-27 {last_bar}", freq="5min", tz=odte.NY)
+    bars = pd.DataFrame({"High": 100.0, "Low": 100.0, "Close": 100.0}, index=index)
+    bars.loc[index[0], "Low"] = 99.0  # Momentum stays above its opening-range stop.
+    bars.loc[index.time >= time(12, 25), ["High", "Close"]] = 100.05
+    bars.loc[index.time >= time(12, 30), ["High", "Close"]] = 101.0
+    entry = time(9, 45)
+    gap = recon._manage_gap(bars[index.time >= entry], 100, 1)
+    mom = recon.recon_mom(bars, 1, entry)
+    for result in (gap, mom):
+        assert (result["res"], result["exit_at"], result["exit_px"]) == ("CUT", exit_at, exit_px)
