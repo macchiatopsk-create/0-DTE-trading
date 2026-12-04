@@ -77,3 +77,27 @@ def test_spot_below_strike_prices_calls_and_puts_differently():
 def test_position_keeps_entry_iv_and_old_position_uses_fallback():
     assert odte._piv({"iv_m": 0.25}, 0.45) == 0.25
     assert odte._piv({}, 0.45) == 0.45
+
+
+@pytest.mark.parametrize(("ticker", "iv"), [("QQQ", 0.416772), ("SPY", 0.2754)])
+def test_calibration_uses_vix_open_in_index_points(ticker, iv):
+    assert odte.calibrated_iv(ticker, 18.36) == pytest.approx(iv)
+
+
+@pytest.mark.parametrize("missing", [None, 0, -1, float("nan"), float("inf"), "", False])
+def test_no_shadow_prices_without_a_valid_vix_open(missing):
+    assert odte.shadow_entry("QQQ", missing, "put", 100, time(9, 45), 100) == {}
+    legacy = {"premium": 1.25, "iv_m": 0.45, "tp1_prem": 1.5, "strike": 100}
+    assert odte.shadow_tp1(legacy, time(10), 100) == {}
+    assert odte.shadow_exit(legacy, time(11), 101) == {}
+
+
+def test_shadow_half_exit_keeps_zero_value_and_requires_observed_partial():
+    pos = {"strike": 100, "cal_iv": 0.45, "cal_premium": 2.0, "tp1_prem": 1.0}
+    when = time(15, 59)
+    assert odte.shadow_exit(pos, when, 102) == {}
+    partial = odte.shadow_tp1(pos, when, 1)
+    assert partial == {"cal_tp1_prem": 0.0}
+    assert odte.shadow_exit({**pos, **partial}, when, 102) == {
+        "cal_exit_premium": 0.96, "cal_pnl_pct": -52.2, "cal_per_contract": -104.0,
+    }

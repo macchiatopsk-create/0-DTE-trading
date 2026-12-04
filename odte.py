@@ -16,6 +16,7 @@
 import os, sys, json, math
 import datetime as dt
 import math, math
+from contextlib import contextmanager
 from zoneinfo import ZoneInfo
 
 try:
@@ -39,6 +40,9 @@ CUTOFF   = dt.time(11, 30)   # 세타 방어 — 갭 트랙과 통일 (형님 �
 MAX_PER_DAY = 1      # 방향 베팅이라 하루 1회
 VERSION_NOTE = "3layer-itm-forward"
 VERSION  = "itm-2.0"
+MODEL_VERSION = VERSION
+IV_CAL_VERSION = "ivcal-2026-12-04"
+IV_CAL = {"QQQ": 2.27, "SPY": 1.50}  # 배율의 기준은 두 종목 모두 당일 VIX 시가
 
 # ── ITM 포워드 테스트 (2026-08-14 시작) ──
 CAPITAL_START = 3000.0   # mock 자본 (갭 트랙과 동일 조건)
@@ -239,6 +243,28 @@ def save_log(d):
     with open(LOG, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
 
+
+@contextmanager
+def shadow_guard(hook):
+    try:
+        yield
+    except Exception as exc:
+        print(f"  보정 계산 건너뜀 ({hook}): {type(exc).__name__}: {exc}")
+
+
+def record_model_versions(log, dstr):
+    return log.setdefault("model_history", {}).setdefault(
+        dstr, dict(model_version=MODEL_VERSION, iv_cal_version=IV_CAL_VERSION))
+
+
+def _record_shadow_entry(log, pos, when, spot):
+    """진입 시점에 확인된 같은 거래일의 VIX 시가만 보정에 사용한다."""
+    day = log.get("model_history", {}).get(pos["date"], {})
+    with shadow_guard("shadow_entry"):
+        pos.update(shadow_entry(pos.get("tk", TICKER), day.get("vix_open"),
+                                pos.get("opt_side") or pos["side"], pos["strike"], when, spot))
+
+
 def ema(vals, n):
     k = 2.0 / (n + 1); e = None
     for v in vals:
@@ -288,7 +314,7 @@ def vix_gate():
                     pct=0.0, ratio=0.0, asof="-")
 
 
-def vix_open_chg():
+def vix_open_chg(shadow_day=None):
     """당일 VIX 시가 vs 전일 종가 변화 (%). 실패 시 None.
     시가는 1분봉 당일 첫 봉 시가를 먼저 쓴다 — 일봉은 개장 후 한참 뒤에야 당일 행이 생겨서
     09:45에 못 쓰는 날이 있다 (2026-11-05: 10:40에야 도착 → 모멘텀 신호를 '늦은 발견'으로 놓침)."""
@@ -298,11 +324,16 @@ def vix_open_chg():
         today_ = now_.date()
         if now_.time() < dt.time(9, 30):
             return None                # 09:30 전 값은 야간 시세 — 정규장 시가가 아님
-        h = yf.Ticker("^VIX").history(period="5d")[["Open", "Close"]].dropna()
+        daily = yf.Ticker("^VIX").history(period="5d")[["Open", "Close"]]
+        with shadow_guard("VIX 일봉 시가"):
+            if shadow_day is not None and len(daily) and daily.index[-1].date() == today_:
+                day_open = float(daily["Open"].iloc[-1])
+                if math.isfinite(day_open) and day_open > 0:
+                    shadow_day["vix_open"] = day_open
+        h = daily.dropna()
         prev = h[[x.date() < today_ for x in h.index]]
-        if not len(prev):
+        if not len(prev) and shadow_day is None:
             return None
-        pc = float(prev["Close"].iloc[-1])
         op = None
         try:
             # VIX는 03:00 ET부터 야간(GTH) 값이 나온다 → 09:30 ET 이후 첫 봉만 시가로 쓴다
@@ -310,15 +341,20 @@ def vix_open_chg():
             m = yf.Ticker("^VIX").history(period="1d", interval="1m")[["Open"]].dropna()
             if len(m):
                 ix = m.index.tz_convert(NY) if m.index.tz is not None else m.index.tz_localize(NY)
-                rth = m[[(x.date() == today_ and x.time() >= dt.time(9, 30)) for x in ix]]
+                rth = m.set_axis(ix)[(ix.date == today_) & (ix.time >= dt.time(9, 30))]
                 if len(rth):
                     op = float(rth["Open"].iloc[0])
+                    # 종전 신호는 첫 가용 봉을 사용한다. 보정용 시가는 실제 개장 봉에서만 읽는다.
+                    if (shadow_day is not None and rth.index[0].time() == dt.time(9, 30)
+                            and math.isfinite(op) and op > 0):
+                        shadow_day["vix_open"] = op
         except Exception as e:
             print(f"  VIX 1분봉 조회 실패: {type(e).__name__}: {e}")
         if op is None and len(h) and h.index[-1].date() == today_:
             op = float(h["Open"].iloc[-1])
-        if op is None:
+        if op is None or not len(prev):
             return None                # 오늘 VIX 시가 미도착 — 다음 실행에서 재시도
+        pc = float(prev["Close"].iloc[-1])
         VIX_OPEN_LAST = op
         return round((op / pc - 1) * 100, 2)
     except Exception as e:
@@ -576,6 +612,12 @@ def rt_premium(side, strike, now, spot_now, base_iv):
         return None
 
 
+def _net_settlement(entry, exit_mark):
+    pct = round(max((exit_mark / entry - 1) * 100 - RT_SPREAD, -100.0), 1)
+    ex = round(entry * (1 + pct / 100), 2)
+    return ex, pct, round((ex - entry) * 100, 2)
+
+
 def settle_prices(pos, quote_now, now, spot_now, base_iv, side=None, tp1=None):
     """청산가·손익. basis='rt' 포지션은 실시간 기초가 모델(스프레드 반영, recon과 같은 식)로,
     그 외(예전 포지션)는 야후 호가로 계산. 반환 (청산 프리미엄, 손익%, 계약당 $, 호가 기준 참고 필드)."""
@@ -590,9 +632,56 @@ def settle_prices(pos, quote_now, now, spot_now, base_iv, side=None, tp1=None):
         return ex, round((ex / p0 - 1) * 100, 1), round((ex - p0) * 100, 2), q
     if tp1:
         m = 0.5 * tp1 + 0.5 * m
-    pct = round(max((m / p0 - 1) * 100 - RT_SPREAD, -100.0), 1)
-    ex = round(p0 * (1 + pct / 100), 2)
-    return ex, pct, round((ex - p0) * 100, 2), q
+    ex, pct, per = _net_settlement(p0, m)
+    return ex, pct, per, q
+
+
+def calibrated_iv(symbol, vix_open):
+    """VIX 지수 포인트를 연율 IV로 환산한다. 누락된 시가는 대체하지 않는다."""
+    if symbol not in IV_CAL or isinstance(vix_open, bool) or not isinstance(vix_open, (int, float)):
+        return None
+    if not math.isfinite(vix_open) or vix_open <= 0:
+        return None
+    return vix_open * IV_CAL[symbol] / 100
+
+
+def shadow_entry(symbol, vix_open, side, strike, when, spot):
+    iv = calibrated_iv(symbol, vix_open)
+    if iv is None:
+        return {}
+    premium = rt_premium(side, strike, when, spot, iv)
+    if premium is None or not math.isfinite(premium) or premium <= 0:
+        return {}
+    return dict(cal_iv=iv, cal_premium=premium, cal_version=IV_CAL_VERSION)
+
+
+def _shadow_mark(pos, when, spot):
+    if pos.get("cal_iv") is None:
+        return None
+    side = pos.get("opt_side") or pos.get("side") or "call"
+    mark = rt_premium(side, pos["strike"], when, spot, pos["cal_iv"])
+    return mark if mark is not None and math.isfinite(mark) else None
+
+
+def shadow_tp1(pos, when, spot):
+    mark = _shadow_mark(pos, when, spot)
+    return {"cal_tp1_prem": mark} if mark is not None else {}
+
+
+def shadow_exit(pos, when, spot):
+    """진입 때 저장한 IV로 같은 청산을 재평가한다. 중간 청산은 실제 발생한 경우만 반영한다."""
+    if not pos.get("cal_premium"):
+        return {}
+    mark = _shadow_mark(pos, when, spot)
+    if mark is None:
+        return {}
+    if pos.get("tp1_prem"):
+        tp1 = pos.get("cal_tp1_prem")
+        if tp1 is None:
+            return {}
+        mark = 0.5 * tp1 + 0.5 * mark
+    ex, pct, per = _net_settlement(pos["cal_premium"], mark)
+    return dict(cal_exit_premium=ex, cal_pnl_pct=pct, cal_per_contract=per)
 
 
 # ───────────────────────── 놓친 폴링 따라잡기 ─────────────────────────
@@ -649,6 +738,8 @@ def _replay_poll(log, kind, tr, pos, g, d, T, cur, iv):
                 pos["mfe_prem"], pos["mfe_prem_t"] = round(_pm, 1), hm
             if not pos.get("tp1_prem") and px >= w:
                 pos["tp1_prem"], pos["tp1_time"] = cm, hm
+                with shadow_guard("shadow_tp1"):
+                    pos.update(shadow_tp1(pos, T, px))
         reason = None
         if px <= pos.get("stop_px", 0):
             reason = "STOP(당일저점)" if not pos.get("tp1_prem") else "STOP_AFTER_TP1"
@@ -673,6 +764,8 @@ def _replay_poll(log, kind, tr, pos, g, d, T, cur, iv):
         rec.update(exit_time=hm, exit_px=round(px, 2), exit_premium=cm, eff_exit=eff,
                    pnl_pct=pct, pnl_usd=usd, reason=reason, catchup=True)
         rec.update(_qf)
+        with shadow_guard("shadow_exit"):
+            rec.update(shadow_exit(pos, T, px))
         log.setdefault("trades", []).append(rec)
         log["open"] = None
         print(f"  [3층] 따라잡기 청산 {pos['date']} {hm} {reason} {pct:+.1f}%")
@@ -735,6 +828,8 @@ def _replay_poll(log, kind, tr, pos, g, d, T, cur, iv):
     rec.update(res=res, exit=round(cur, 2), exit_at=hm, exit_premium=ex, pnl_pct=pct,
                per_contract=per, ux=round(adv, 3), catchup=True)
     rec.update(_qf)
+    with shadow_guard("shadow_exit"):
+        rec.update(shadow_exit(pos, T, cur))
     if pos.get("comb") is not None:
         comb_settle(comb_state(log), rec, per, strat)
     tr["trades"].append(rec)
@@ -827,6 +922,8 @@ def _settle_extra(tr, tk, pos, res, cur, now, iv):
     rec.update(res=res, exit=round(cur, 2), exit_at=now.strftime("%H:%M"), exit_premium=ex,
                pnl_pct=pct, per_contract=per, ux=round(ux, 3))
     rec.update(_qf)
+    with shadow_guard("shadow_exit"):
+        rec.update(shadow_exit(pos, now, cur))
     tr["trades"].append(rec)
     tr["open"] = None
     print(f"  [갭/{tk}] 청산 {res} {pct:+.1f}% 기초 {ux:+.3f}%")
@@ -1007,6 +1104,8 @@ def v2_settle(tr, pos, res, px, when, iv, catchup=False):
                exit_premium=ex, pnl_pct=pct, per_contract=per, ux=round(ux, 3))
     if catchup:
         rec["catchup"] = True
+    with shadow_guard("shadow_exit"):
+        rec.update(shadow_exit(pos, when, px))
     tr["trades"].append(rec)
     tr["open"] = None
     print(f"  [갭v2/{pos['tk']}] 청산 {rec['res']} {pct:+.1f}% 기초 {ux:+.3f}%")
@@ -1083,6 +1182,8 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
                                       exit_rule=("메우면 바로 청산" if side == "put" else "전일 종가 지정가"),
                                       filled=False, fill_t=None, mfe=0.0, mfe_t=None,
                                       mfe_prem=-99.0, mfe_prem_t=None, res=None)
+                    with shadow_guard("_record_shadow_entry"):
+                        _record_shadow_entry(log, tr["open"], now, g["cur"])
                     day["pick"] = pick
                     print(f"  [갭v2] 진입 {pick} {side.upper()} {strike:.0f} @${prem} (커버 {c['cover']} rv {c['rv']})")
                     _ct = " · ".join(f"{k}% {v}" for k, v in sorted(ent.items(), key=lambda x: int(x[0])) if v)
@@ -1358,7 +1459,10 @@ def step():
     is_today = (today == now.date())     # 개장 전에는 마지막 봉이 어제 것 → 신규 진입 판정 금지
     gsig = gap_signal(df, st)
     log["gap"] = gsig
+    shadow_day = None
     if is_today and now.time() >= dt.time(9, 30):
+        with shadow_guard("record_model_versions"):
+            shadow_day = record_model_versions(log, dstr)
         fp = log.setdefault("first_poll", {})
         fp.setdefault(dstr, now.strftime("%H:%M"))
         for _k in sorted(fp)[:-90]:
@@ -1368,8 +1472,11 @@ def step():
     vc = log.get("vixchg")
     if vc and vc.get("d") == dstr and vc.get("v") is not None:
         vchg = vc["v"]
+        with shadow_guard("vix_open_chg"):
+            if shadow_day is not None and "vix_open" not in shadow_day:
+                vix_open_chg(shadow_day)  # 이전 형식 캐시 또는 개장 봉 지연: 기존 신호는 캐시값 유지
     else:
-        vchg = vix_open_chg()
+        vchg = vix_open_chg(shadow_day)
         if vchg is not None:
             log["vixchg"] = dict(d=dstr, v=vchg, lvl=VIX_OPEN_LAST)
     base_iv = base_iv_today(log, dstr) if is_today else 0.20
@@ -1448,6 +1555,8 @@ def step():
                             band_px=None, band_t=None, mfe=0.0, mfe_t=None,
                             mfe_prem=-99.0, mfe_prem_t=None, filled=False, fill_t=None, res=None,
                             iv_m=base_iv, vchg=vchg)
+                        with shadow_guard("_record_shadow_entry"):
+                            _record_shadow_entry(log, tr["open"], now, gsig["cur"])
                         print(f"  [갭/{tk}] 진입 커버{info['cover']:.2f} @{ep_use} "
                               f"{oside.upper()} {gopt['strike']:.0f} @${prem}")
                         if tk == GAP_EXTRA_BASE:
@@ -1515,6 +1624,8 @@ def step():
                         exit_at=now.strftime("%H:%M"), exit_premium=ex,
                         pnl_pct=pct, per_contract=per, ux=round(ux, 3))
                     rec.update(_qf)
+                    with shadow_guard("shadow_exit"):
+                        rec.update(shadow_exit(gopen, now, cur))
                     if gopen.get("comb") is not None:
                         comb_settle(comb_state(log), rec, per, "갭필")
                     tr["trades"].append(rec); tr["open"] = None
@@ -1610,6 +1721,8 @@ def step():
                                 ext=ep, mfe=0.0, mfe_t=None,
                                 mfe_prem=-99.0, mfe_prem_t=None,
                                 filled=False, fill_t=None, res=None)
+                            with shadow_guard("_record_shadow_entry"):
+                                _record_shadow_entry(log, mtr["open"], now, ep)
                             print(f"  [모멘텀] 진입 커버{cov15:.2f} VIX{vchg:+.1f}% @{ep} "
                                   f"{oside.upper()} {mopt['strike']:.0f} @${mopt['premium']}")
                             _ct = " · ".join(f"{k}% {v}" for k, v in sorted((ent or {}).items(), key=lambda x: int(x[0])) if v)
@@ -1675,6 +1788,8 @@ def step():
                         exit_at=now.strftime("%H:%M"), exit_premium=ex,
                         pnl_pct=pct, per_contract=per, ux=round(ux, 3))
                     rec.update(_qf)
+                    with shadow_guard("shadow_exit"):
+                        rec.update(shadow_exit(mo, now, cur))
                     if mo.get("comb") is not None:
                         comb_settle(comb_state(log), rec, per, "모멘텀")
                     mtr["trades"].append(rec); mtr["open"] = None
@@ -1742,6 +1857,8 @@ def step():
             open_pos["tp1_prem"] = _cm
             open_pos["tp1_prem_q"] = cur_prem
             open_pos["tp1_time"] = now.strftime("%H:%M")
+            with shadow_guard("shadow_tp1"):
+                open_pos.update(shadow_tp1(open_pos, now, px))
             log["open"] = open_pos
             print(f"  TP1 도달(VWAP {w:.2f}) · 프리미엄 ${_cm} 에서 50% 가치 청산 기록")
         # 러너 목표: +1σ / 손절: 당일저점 이탈 / 시간청산
@@ -1780,6 +1897,8 @@ def step():
                       exit_premium=exit_prem, eff_exit=eff_exit,
                       pnl_pct=round(pnl_pct, 1), pnl_usd=pnl_usd, reason=reason)
             tr.update(_qf)
+            with shadow_guard("shadow_exit"):
+                tr.update(shadow_exit(open_pos, now, px))
             log.setdefault("trades", []).append(tr)
             log["open"] = None
             print(f"  청산: {reason} 유효단가 {open_pos['premium']}→{eff_exit} ({pnl_pct:+.1f}% / ${pnl_usd:+.2f})")
@@ -1844,6 +1963,8 @@ def step():
                                vix_pct=(vg["pct"] if vg else None),
                                vix_state=(vg["state"] if vg else None),
                                pm_pos=(pmv["pos"] if pmv else None), iv_m=base_iv)
+            with shadow_guard("_record_shadow_entry"):
+                _record_shadow_entry(log, log["open"], now, st["px"])
             status = f"진입 · BUY CALL {opt['strike']:.0f} @ ${_lp} (잔고 ${cap:.0f})"
             print(f"  {status}")
             _ct = " · ".join(f"{k}% {v}" for k, v in sorted((_ent or {}).items(), key=lambda x: int(x[0])) if v)

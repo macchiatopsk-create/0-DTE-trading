@@ -21,6 +21,13 @@ def _cls(x):
     return "up" if (x or 0) > 0 else ("dn" if (x or 0) < 0 else "")
 
 
+def _calibrated_line(trade):
+    pnl = trade.get("cal_pnl_pct")
+    if pnl is None:
+        return ""
+    return f'<small class="mut">보정 추정 손익(시험) {_pc(pnl, 1)}</small>'
+
+
 def _money(x, sign=False):
     if x is None:
         return "—"
@@ -219,7 +226,7 @@ def trade_list(trades, uid, limit=40, show_tk=True):
               f'<div class="tmid"><div class="tt">{t.get("date", "")[5:].replace("-", "/")} · '
               f'{(tk + " ") if show_tk else ""}{(f"{k:.0f}" if isinstance(k, (int, float)) else "")}'
               f'{"P" if put else "C"} {tag}</div>'
-              f'<div class="ts">{E(_res_ko(res))} · {at}→{ex}</div></div>'
+              f'<div class="ts">{E(_res_ko(res))} · {at}→{ex}</div>{_calibrated_line(t)}</div>'
               f'<div class="tpl {_cls(pnl)}">{_pc(pnl)}</div><div class="arr" aria-hidden="true">›</div></summary>'
               f'<div class="tdet">{dh}</div></details>')
     return h or '<div class="empty">아직 기록이 없습니다</div>'
@@ -270,7 +277,7 @@ def _done_card(t, A):
             f'<span><span class="donebadge">✓ 거래 종료</span></span><span class="chip">{E(_res_ko(t.get("res")))}</span></div>'
             f'<div class="pos-h"><div><div class="big">{t.get("tk", "QQQ")} {t["strike"]:.0f}{"P" if put else "C"}</div>'
             f'<div class="mut">{t.get("at", "")} 진입 → {t.get("exit_at", "")} 청산 · ${t.get("premium")} → ${t.get("exit_premium")}</div></div>'
-            f'<div class="big {_cls(pnl)}">{pnl:+.1f}%</div></div>{tbl}'
+            f'<div class="big {_cls(pnl)}">{pnl:+.1f}%</div></div>{_calibrated_line(t)}{tbl}'
             f'<div class="mut sm">오늘은 하루 1건 규칙이라 더 진입하지 않습니다 · 다음 판정은 다음 거래일 09:45</div></div>')
 
 
