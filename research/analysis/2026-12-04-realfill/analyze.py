@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """Read-only analysis of paper-trade model vs real Robinhood 0DTE option prices.
 
-Reads repository data files (realprice.json, odte_log.json, config.json, odte.py,
-research/realprice.py) without modifying any existing file, and writes outputs only
-into this script's own folder (summary.json and charts/*.png).
+Reads repository data and the Git history of realprice.json for point-in-time
+evaluation. Writes summary.json and charts/*.png in this script's own folder.
 
 Usage:
     python research/analysis/2026-12-04-realfill/analyze.py
@@ -13,12 +12,13 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
-import os
 import random
 import statistics
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import matplotlib
 matplotlib.use("Agg")
@@ -33,10 +33,12 @@ CHARTS_DIR = SCRIPT_DIR / "charts"
 SUMMARY_PATH = SCRIPT_DIR / "summary.json"
 
 # Import read-only BSM pricing and SPREAD constant from research/realprice.py
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(REPO_ROOT / "research"))
 import realprice as rp_mod  # noqa: E402
 
 BSM_SPREAD = rp_mod.SPREAD  # 2.2 (%)
+BSM_TOLERANCE_PP = 0.2
 CURRENT_VIX_MULT = {"QQQ": 1.15, "SPY": 1.00}
 EARLY_CLOSE_DATES = {"2026-11-27": 13.0, "2026-12-24": 13.0}
 BOOTSTRAP_ITERS = 10000
@@ -194,6 +196,34 @@ def load_repo_inputs() -> tuple[dict, dict, dict]:
     return rp, log, cfg
 
 
+def iv_rows_at_market_open(trade_dates: set[str]) -> dict[str, list[dict]]:
+    """Read the ledger available at 09:30 New York time on each trade date."""
+    history = subprocess.check_output(
+        ["git", "log", "--format=%ct %H", "--", "realprice.json"], cwd=REPO_ROOT, text=True
+    )
+    revisions = []
+    for line in history.splitlines():
+        stamp, sha = line.split()
+        revisions.append((int(stamp), sha))
+    revisions.sort(reverse=True)
+    # Missing history must not look like a day with no observations.
+    if not any(sha.startswith("ce1417df") for _, sha in revisions):
+        raise ValueError("워크포워드 계산에는 첫 원장 커밋 ce1417df부터의 Git 이력이 필요합니다.")
+
+    eastern = ZoneInfo("America/New_York")
+    rows_by_date = {}
+    for day in sorted(trade_dates):
+        market_open = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(9, 30), eastern)
+        cutoff = market_open.timestamp()
+        sha = next((sha for stamp, sha in revisions if stamp <= cutoff), None)
+        if sha is None:
+            rows_by_date[day] = []
+            continue
+        ledger = subprocess.check_output(["git", "show", f"{sha}:realprice.json"], cwd=REPO_ROOT)
+        rows_by_date[day] = [row for row in json.loads(ledger)["iv"] if row["d"] < day]
+    return rows_by_date
+
+
 def build_odte_trade_index(log: dict) -> dict[tuple[str, str], dict]:
     """Map (date, track_name_as_in_realprice) -> full trade record from odte_log.json."""
     idx: dict[tuple[str, str], dict] = {}
@@ -262,7 +292,8 @@ def verify_code_assumptions(rp: dict, log: dict) -> dict:
         "important_code_nuance": (
             "realprice.json의 model_iv는 모든 날짜에서 정확히 VIX시가×1.15(QQQ) / ×1.00(SPY)이다. "
             "반면 odte.py의 base_iv_today()는 QQQ에 대해 ^VXN 시가를 먼저 시도하고 실패할 때만 "
-            "VIX시가×1.15로 폴백한다. 실제로 기록된 26건 중 19건은 VIX×1.15, 7건은 ^VXN이 적용됐다."
+            "VIX시가×1.15를 쓴다. 진입 IV는 18건이 원장의 VIX 기준값과 같고 7건은 당시 VXN과 같다. "
+            "11월 2일은 진입 IV 칸이 비어 원장의 VIX 기준값(0.2191)으로 채웠다."
         ),
     }
 
@@ -552,6 +583,7 @@ def enrich_trades(rp: dict, odte_idx: dict[tuple[str, str], dict], iv_rows: list
             "rp_vix_open": iv_ref["vix_open"] if iv_ref else None,
             "rp_real_iv_itm": iv_itm["real_iv"] if iv_itm else None,
             "rp_real_iv_atm": iv_atm["real_iv"] if iv_atm else None,
+            "iv_observation_matches_entry": bool(iv_ref and iv_ref["K"] == K and t0 == "09:45"),
             "real_p0": real_p0,
             "real_p1": real_p1,
             "model_p0": model_p0,
@@ -641,6 +673,13 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
 
     wins = [t for t in trades if t["model_pnl"] > 0]
     losses = [t for t in trades if t["model_pnl"] <= 0]
+    improved_losses = [t["gap"] for t in losses if t["gap"] > 0]
+    # One contract covers 100 shares. Add back its recorded spread cost to get
+    # the gross dollar move, then charge the same spread on the new denominator.
+    real_move_on_model_entry = sum(
+        (t["real_per_contract_usd"] + t["real_p0"] * BSM_SPREAD) / t["model_p0"] - BSM_SPREAD
+        for t in trades
+    )
     non_excluded = [t for t in trades if not t["is_excluded_in_odte_log"]]
 
     # Concentration check for 이전갭필
@@ -655,9 +694,20 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
         "win_vs_loss_asymmetry": {
             "model_winning_trades": summarize_trade_slice(wins),
             "model_losing_trades": summarize_trade_slice(losses),
+            "wins_overstated_by_25_to_40pp": sum(25 <= -t["gap"] <= 40 for t in wins),
+            "losses_improved_count": len(improved_losses),
+            "mean_gap_improved_losses_pp": round(statistics.mean(improved_losses), 2) if improved_losses else None,
+        },
+        "entry_price_effect": {
+            "mean_real_entry_usd": round(statistics.mean(t["real_p0"] for t in trades), 2),
+            "mean_model_entry_usd": round(statistics.mean(t["model_p0"] for t in trades), 2),
+            "real_move_on_model_entry_pnl_sum": round(real_move_on_model_entry, 1),
+            "remaining_gap_to_model_pp": round(sum(t["model_pnl"] for t in trades) - real_move_on_model_entry, 1),
         },
         "app_iv_source_breakdown": {
             "vix_x_1_15_trades": sum(1 for t in trades if not t["used_vxn_in_app"]),
+            "recorded_iv_matches_vix": sum(t["iv_m_recorded"] is not None and not t["used_vxn_in_app"] for t in trades),
+            "missing_entry_iv_filled_from_ledger": sum(t["iv_m_recorded"] is None for t in trades),
             "vxn_trades": sum(1 for t in trades if t["used_vxn_in_app"]),
             "vxn_trade_dates": sorted({t["d"] for t in trades if t["used_vxn_in_app"]}),
         },
@@ -677,7 +727,7 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
             "p0_diff": round(r["p0"] - tr["model_p0"], 3),
             "pnl_diff": round(r["pnl"] - tr["model_pnl"], 2),
         })
-    repro_exact = [x for x in repro if abs(x["pnl_diff"]) <= 0.3]
+    outside_tolerance = [x for x in repro if abs(x["pnl_diff"]) > BSM_TOLERANCE_PP]
 
     orig_gaps = [t["gap"] for t in trades]
     orig_mae = statistics.mean(abs(g) for g in orig_gaps)
@@ -691,6 +741,7 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
 
     # In-sample scenarios
     rep_vix_115 = [reprice_trade(t, t["rp_vix_open"] * 1.15 / 100.0) for t in trades]
+    rep_vix_260 = [reprice_trade(t, t["rp_vix_open"] * 2.60 / 100.0) for t in trades]
     rep_itm_fit = [reprice_trade(t, t["rp_vix_open"] * qqq_itm_mult / 100.0) for t in trades]
     rep_atm_fit = [reprice_trade(t, t["rp_vix_open"] * qqq_atm_mult / 100.0) for t in trades]
     rep_scale_iv_m = [reprice_trade(t, t["iv_m_in_app"] * qqq_itm_ratio) for t in trades]
@@ -760,20 +811,28 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
     test_orig_rmse = math.sqrt(statistics.mean(t["gap"] ** 2 for t in test_trades))
     rep_ts_trades = [reprice_trade(t, t["rp_vix_open"] * train_qqq_itm_mult / 100.0) for t in test_trades]
 
-    # Out-of-sample 4: Strict Walk-Forward (past-only IV dates strictly before trade date)
+    # Out-of-sample 4: train on prior observations in the ledger available that morning.
+    past_iv_by_date = iv_rows_at_market_open({t["d"] for t in trades})
     wf_trades = []
     wf_repriced = []
     wf_mults = []
+    wf_excluded = []
     for t in trades:
-        past_itm = [x["ratio"] for x in qqq_itm_rows if x["d"] < t["d"]]
-        past_atm = [x["ratio"] for x in qqq_atm_rows if x["d"] < t["d"]]
+        past = [x for x in past_iv_by_date[t["d"]] if x["tk"] == t["tk"]]
+        past_itm = [x["ratio"] for x in past if x.get("kind", "atm") == "itm"]
+        past_atm = [x["ratio"] for x in past if x.get("kind", "atm") == "atm"]
         # Use past ITM if at least 3 days exist, else fall back to past ATM
         if len(past_itm) >= 3:
-            fit_mult = statistics.median(past_itm) * 1.15
+            train_ratios = past_itm
         elif len(past_atm) >= 3:
-            fit_mult = statistics.median(past_atm) * 1.15
+            train_ratios = past_atm
         else:
+            wf_excluded.append({
+                "date": t["d"], "track": t["track"],
+                "available_prior_itm_days": len(past_itm), "available_prior_atm_days": len(past_atm),
+            })
             continue
+        fit_mult = statistics.median(train_ratios) * CURRENT_VIX_MULT[t["tk"]]
         wf_trades.append(t)
         wf_mults.append(fit_mult)
         wf_repriced.append(reprice_trade(t, t["rp_vix_open"] * fit_mult / 100.0))
@@ -783,13 +842,14 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
     sensitivity = {
         "bsm_reproduction_check": {
             "total_trades": len(trades),
-            "exact_reproduction_count_within_0_3pp": len(repro_exact),
+            "tolerance_pp": BSM_TOLERANCE_PP,
+            "within_tolerance_count": len(repro) - len(outside_tolerance),
             "max_p0_diff_usd": round(max(abs(x["p0_diff"]) for x in repro), 3),
             "max_pnl_diff_pp": round(max(abs(x["pnl_diff"]) for x in repro), 2),
-            "non_exact_trades": [x for x in repro if abs(x["pnl_diff"]) > 0.3],
+            "non_exact_trades": outside_tolerance,
             "note": (
-                "26건 중 25건은 research/realprice.py의 bsm()과 SPREAD=2.2%로 앱 기록 모델 손익을 ±0.2%p 이내로 정확히 재현. "
-                "유일한 예외 1건(2026-11-02 모멘텀, 1.8%p 차이)은 진입·청산 IV 고정 패치(2026-11-02) 적용 직전 거래."
+                "11월 2일에는 진입 IV 0.2191을 청산까지 고정하면 +25.3%, "
+                "당시 청산 VXN 0.2772를 쓰면 기록과 같은 +27.1%였다."
             ),
         },
         "baseline_recorded_model": {
@@ -811,6 +871,11 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
                 "vix_multiplier": 1.15,
                 **evaluate_repriced(trades, rep_vix_115, orig_mae, orig_rmse),
             },
+            "vix_x_2_60_uniform": {
+                "description": "같은 26건에서 고정 VIX × 2.60을 쓴 비교값",
+                "vix_multiplier": 2.60,
+                **evaluate_repriced(trades, rep_vix_260, orig_mae, orig_rmse),
+            },
             "fitted_qqq_itm_median": {
                 "description": "VIX × 2.270 (QQQ ITM 중앙 배율 1.974 × 1.15)",
                 "vix_multiplier": qqq_itm_mult,
@@ -827,7 +892,9 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
                 **evaluate_repriced(trades, rep_scale_iv_m, orig_mae, orig_rmse),
             },
             "oracle_same_day_0945_real_iv": {
-                "description": "이론적 상한 참고: 당일 09:45 실제 IV를 그대로 넣었을 때 (장중 IV 변동·체결시차·스프레드 잔여 오차 측정)",
+                "description": "당일 09:45 관측 IV를 진입과 청산에 똑같이 적용했다. "
+                               "양쪽에서 같은 2.2%p를 빼므로 손익 차이에서 상쇄된다. 장중 IV 하락의 몫은 따로 알 수 없다.",
+                "matched_entry_strike_and_time": sum(t["iv_observation_matches_entry"] for t in trades),
                 **evaluate_repriced(trades, rep_oracle, orig_mae, orig_rmse),
             },
         },
@@ -868,7 +935,9 @@ def analyze_trades_and_sensitivity(trades: list[dict], iv_rows: list[dict], iv_s
                 },
             },
             "strict_walk_forward_trades": {
-                "description": "각 거래일 이전 날짜의 IV 기록만으로 배율을 적합(최소 3일 이상)해 미래 거래를 재평가",
+                "description": "거래일 뉴욕 시각 09:30까지 저장소에 있던 전날까지의 IV만 사용했다. "
+                               "ITM이 3일 미만이면 ATM을 쓰고, ATM도 3일 미만이면 그 거래를 뺐다.",
+                "excluded_trades": wf_excluded,
                 "evaluated_trades": len(wf_trades),
                 "evaluated_unique_dates": len({t["d"] for t in wf_trades}),
                 "fitted_mult_range": [round(min(wf_mults), 4), round(max(wf_mults), 4)],
@@ -948,7 +1017,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
 
         # Current model line (ratio = 1.0)
         ax.axhline(1.0, color="#d62728", linestyle=":", linewidth=2.0,
-                   label=f"현재 모델 기준선 (배율 1.00 = VIX×{base_m:.2f})")
+                   label=f"원장의 VIX 기준선 (배율 1.00 = VIX×{base_m:.2f})")
 
         # Fitted ITM median + 95% CI band
         ci_lo, ci_hi = g_itm["bootstrap_95ci_median"]
@@ -956,7 +1025,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
                    label=f"ITM 중앙값 {g_itm['median']:.2f}배 (95% CI {ci_lo:.2f}~{ci_hi:.2f})")
         ax.axhspan(ci_lo, ci_hi, color="#999999", alpha=0.18)
 
-        ax.set_title(f"{tk} — 날짜별 실제 IV ÷ 모델 IV 배율 (현재 모델: VIX 시가 × {base_m:.2f})",
+        ax.set_title(f"{tk} — 날짜별 실제 IV ÷ 원장 모델 IV (VIX 시가 × {base_m:.2f})",
                      fontsize=12, fontweight="bold", pad=8)
         ax.set_ylabel("실제 IV ÷ 모델 IV (배)", fontsize=10.5)
         ax.grid(True, linestyle="--", alpha=0.35)
@@ -967,7 +1036,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
     axes[1].xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
     axes[1].xaxis.set_major_locator(mdates.DayLocator(interval=3))
     plt.setp(axes[1].xaxis.get_majorticklabels(), rotation=30, ha="right")
-    fig.suptitle("로빈후드 0DTE 실제 IV vs 앱 모델 IV 추이 (2026-10-27 ~ 2026-12-03)",
+    fig.suptitle("로빈후드 0DTE 실제 IV와 원장의 VIX 기준값 (2026-10-27 ~ 2026-12-03)",
                  fontsize=13.5, fontweight="bold", y=0.98)
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     p1 = CHARTS_DIR / "iv_ratio_over_time.png"
@@ -994,7 +1063,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
         rel = iv_summary["by_ticker"][tk]["all"]["relation_to_vix"]
         ax.plot(xs_line, ys_line, color="#333333", linestyle="--", linewidth=1.6,
                 label=f"추세선 (r={rel['ratio_vs_vix_pearson_r']:+.2f}, ρ={rel['ratio_vs_vix_spearman_rho']:+.2f})")
-        ax.axhline(1.0, color="#d62728", linestyle=":", linewidth=1.6, label="현재 모델 (배율 1.00)")
+        ax.axhline(1.0, color="#d62728", linestyle=":", linewidth=1.6, label="원장의 VIX 기준선 (배율 1.00)")
 
         ax.set_title(f"{tk}: VIX 시가 수준별 IV 배율 (n={len(all_sub)})", fontsize=11.5, fontweight="bold")
         ax.set_xlabel("VIX 시가 (model_iv에서 역산)", fontsize=10)
@@ -1061,7 +1130,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
         ax.legend(loc="lower right", fontsize=8.8, framealpha=0.92)
 
     axes[0].set_ylabel("로빈후드 실가 손익률 (%)", fontsize=10)
-    fig.suptitle("거래별 손익률 비교: 기존 모델 vs 보정 배율 적용 후 (QQQ 26건)",
+    fig.suptitle("QQQ 26건의 손익률 비교 (LODO는 거래일 뒤의 자료도 사용)",
                  fontsize=13, fontweight="bold", y=0.98)
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     p3 = CHARTS_DIR / "pnl_scatter.png"
@@ -1128,7 +1197,7 @@ def make_charts(iv_rows: list[dict], iv_summary: dict, trades: list[dict],
         ax.grid(True, linestyle="--", alpha=0.35)
         ax.legend(loc="best", fontsize=8.2, framealpha=0.92)
 
-    fig.suptitle("누적 손익 비교: 기존 모델 vs 보정 배율 모델 vs 로빈후드 실가",
+    fig.suptitle("누적 손익률 합계 (LODO는 거래일 뒤의 자료도 사용)",
                  fontsize=13.5, fontweight="bold", y=0.98)
     p4 = CHARTS_DIR / "cumulative_pnl.png"
     fig.savefig(p4, dpi=150, bbox_inches="tight")
@@ -1180,6 +1249,7 @@ def main() -> None:
             "script": "research/analysis/2026-12-04-realfill/analyze.py",
             "inputs_read": [
                 "realprice.json",
+                "Git history of realprice.json",
                 "odte_log.json",
                 "config.json",
                 "odte.py",
@@ -1223,6 +1293,8 @@ def main() -> None:
         f"  Trades (n={base['n']} QQQ): baseline MAE {base['mae']:.1f}%p (cum gap {base['cum_gap_sum']:+.1f}%p) "
         f"-> LODO repriced MAE {lodo['mae']:.1f}%p (-{lodo['mae_reduction_pct']:.1f}%, cum gap {lodo['cum_gap_sum']:+.1f}%p)"
     )
+    wf = sensitivity["out_of_sample_checks"]["strict_walk_forward_trades"]
+    print(f"  Walk-forward (n={wf['n']}): MAE {wf['baseline_mae']:.2f}%p -> {wf['mae']:.2f}%p")
 
 
 if __name__ == "__main__":
