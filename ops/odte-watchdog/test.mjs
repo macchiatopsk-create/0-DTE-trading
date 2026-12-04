@@ -51,7 +51,8 @@ const R = (id, status, { c = 30 * M, s, u, attempt = 1, branch = "main", jobs } 
 const J = ({ c = 30 * M, s, done, status = "in_progress", steps = [] } = {}) =>
   ({ status, created_at: ago(c), started_at: ago(s ?? c), completed_at: ago(done), steps });
 const S = (name, status, s, done) => ({ name, status, started_at: ago(s), completed_at: ago(done) });
-const snap = (logAgeS, runs = [], o = {}) => ({ logAgeS, runs, listComplete: true, errors: [], allowCancel: false, ...o });
+const snap = (logAgeS, runs = [], o = {}) =>
+  ({ logAgeS, runs, listComplete: true, errors: [], allowCancel: false, sinceDispatchS: null, sinceCancelS: null, ...o });
 const ON = { allowCancel: true };
 // 30분째 멈춘 main 실행 (모든 시각 30분 전)
 const stuck = (id = 1, o = {}) => R(id, "in_progress", { jobs: [J({ steps: [S("python odte.py", "in_progress", 30 * M)] })], ...o });
@@ -132,6 +133,24 @@ const TABLE = [
     snap(20 * M, [R(4, "queued", { c: 40 * M, jobs: [J({ c: 40 * M, status: "queued", steps: [] })] })], ON), "cancel:4"],
   ["verify P3 생성 직후 미반영", "막 생성돼 아직 목록에 안 보이는 실행 → 실행 없음으로 보여 dispatch(알려진 잔여, README 참고)",
     snap(8 * M, []), "dispatch"],
+
+  // pr64-recheck3-20261203 (4차)
+  ["recheck3 P2 시도 번호 없음", "run_attempt 누락(null) + 30분 정지, 취소 허용 → alert(첫 시도로 가정 안 함)",
+    snap(20 * M, [stuck(1, { attempt: null })], ON), "alert"],
+  ["recheck3 P2 진행 단계 시작 시각 없음", "오래된 잡 안 in_progress 단계 started_at=null, 취소 허용 → alert",
+    snap(20 * M, [R(1, "in_progress", { jobs: [J({ steps: [S("python odte.py", "completed", 30 * M, 29 * M), S("Run python odte.py", "in_progress", null)] })] })], ON), "alert"],
+  ["recheck3 P2 진행 단계 시작 시각 없음", "in_progress 잡 started_at=null, 취소 허용 → alert",
+    snap(20 * M, [R(1, "in_progress", { jobs: [{ status: "in_progress", created_at: ago(30 * M), started_at: null, steps: [S("python odte.py", "completed", 30 * M, 29 * M)] }] })], ON), "alert"],
+  ["recheck3 P2 임대/쿨다운 분리", "취소 1분 뒤 실행이 사라짐(취소 쿨다운 중, 발사 기록 없음) → dispatch",
+    snap(16 * M, [], { ...ON, sinceCancelS: 60 }), "dispatch"],
+  ["recheck3 P2 임대/쿨다운 분리", "발사 60초 뒤 실행이 아직 목록에 없음 → wait(발사 쿨다운 5분)",
+    snap(9 * M, [], { sinceDispatchS: 60 }), "wait"],
+  ["recheck3 P2 임대/쿨다운 분리", "발사 6분 뒤에도 실행 없음 → dispatch(쿨다운 지남)",
+    snap(14 * M, [], { sinceDispatchS: 6 * M }), "dispatch"],
+  ["recheck3 P2 임대/쿨다운 분리", "취소 4분 뒤에도 같은 실행이 30분 정지 상태로 남음 → alert(반복 취소 안 함)",
+    snap(20 * M, [stuck(7)], { ...ON, sinceCancelS: 4 * M }), "alert"],
+  ["recheck3 P2 임대/쿨다운 분리", "쿨다운 기록을 못 읽음(undefined) → dispatch 대신 alert",
+    snap(9 * M, [], { sinceDispatchS: undefined }), "alert"],
 ];
 
 let pass = 0, fail = 0;
@@ -162,34 +181,59 @@ const stuckJobs = () => [{ status: "in_progress", created_at: ago(30 * M), start
   steps: [{ name: "python odte.py", status: "in_progress", started_at: ago(30 * M), completed_at: null }] }];
 function world(o = {}) {
   clock = T0;
-  W = { logAge: o.logAge === undefined ? 10 * M : o.logAge, runs: o.runs ?? [], calls: [], ntfy: [],
-    lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, onLease: o.onLease, lat: o.lat ?? 0,
+  W = { logAt: o.logAge === null ? null : T0 - (o.logAge === undefined ? 10 * M : o.logAge) * 1000, runs: o.runs ?? [], calls: [], ntfy: [],
+    lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, onLease: o.onLease, lat: o.lat ?? 0, holder: null,
+    actions: o.actions ?? {}, alerts: {}, rpcFail: o.rpcFail, rpcThrow: o.rpcThrow,
     dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false, cancelStatus: o.cancelStatus ?? 202,
-    fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false, beforeCancel: o.beforeCancel };
+    fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false, beforeCancel: o.beforeCancel,
+    totalOver: o.totalOver ?? 0 };
+}
+// 가짜 Supabase RPC (임대·쿨다운·경보 저장소)
+function fakeRpc(fn, a) {
+  if (W.rpcThrow && W.rpcThrow.test(fn)) throw new TypeError(`${fn} timeout`);
+  if (W.rpcFail && W.rpcFail.test(fn)) return json({ message: "rpc down" }, 503);
+  switch (fn) {
+    case "watchdog_try_lease": {
+      if (W.onLease) W.onLease(W);
+      if (W.leaseStatus !== 200) return json({}, W.leaseStatus);
+      if (W.lease === false || (W.holder && W.holder.until > clock)) return json(false);
+      W.holder = { owner: a.p_owner, until: clock + a.p_ttl_s * 1000 }; W.leased = true; return json(true);
+    }
+    case "watchdog_release_lease": if (W.holder?.owner === a.p_owner) W.holder = null; return new Response(null, { status: 204 });
+    case "watchdog_mark_action": W.actions[a.p_name] = clock; return new Response(null, { status: 204 });
+    case "watchdog_action_ages": {
+      const age = (k) => (W.actions[k] == null ? null : (clock - W.actions[k]) / 1000);
+      return json({ dispatch: age("dispatch"), cancel: age("cancel") });
+    }
+    case "watchdog_alert_due": return json(!(W.alerts[a.p_key] > clock - a.p_every_s * 1000));
+    case "watchdog_alert_sent": W.alerts[a.p_key] = clock; return new Response(null, { status: 204 });
+  }
+  return json({ message: "no fn" }, 404);
 }
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   const method = init.method ?? "GET";
   clock += W.lat * 1000;
   if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(String(init.body)); return new Response("ok", { status: W.ntfyStatus }); }
-  if (url.includes("/rest/v1/rpc/watchdog_try_lease")) {
-    W.calls.push({ method, path: "LEASE" });
-    if (W.onLease) W.onLease(W);
-    return json(W.lease, W.leaseStatus);
+  let m;
+  if ((m = url.match(/\/rest\/v1\/rpc\/(\w+)$/))) {
+    W.calls.push({ method, path: m[1] === "watchdog_try_lease" ? "LEASE" : `RPC:${m[1]}` });
+    return fakeRpc(m[1], JSON.parse(String(init.body ?? "{}")));
   }
   const path = url.replace("https://api.github.com/repos/macchiatopsk-create/0-dte-trading", "");
   W.calls.push({ method, path });
   if (W.fail && W.fail.test(path)) return json({ message: "boom" }, 500);
-  let m;
-  if (path.startsWith("/commits")) return json(W.logAge == null ? [] : [{ commit: { committer: { date: ago(W.logAge) } } }]);
+  if (path.startsWith("/commits")) return json(W.logAt == null ? [] : [{ commit: { committer: { date: new Date(W.logAt).toISOString() } } }]);
   if ((m = path.match(/^\/actions\/workflows\/odte\.yml\/runs\?status=(\w+)&per_page=100&page=(\d+)$/))) {
     const [st, page] = [m[1], Number(m[2])];
     if (W.onList) W.onList(st, W);
     const all = W.runs.filter((r) => r.status === st && !r.hidden); // hidden: 생성됐지만 아직 목록 API에 안 보임
-    return json({ ...(W.noTotal ? {} : { total_count: all.length }), workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, ...r }) => r) });
+    const total = all.length + (st === "queued" ? W.totalOver : 0); // totalOver: 응답의 total_count가 실제보다 큼
+    return json({ ...(W.noTotal ? {} : { total_count: total }), workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, hidden, ...r }) => r) });
   }
   if ((m = path.match(/^\/actions\/runs\/(\d+)\/jobs/))) return json({ jobs: W.runs.find((r) => r.id === Number(m[1]))?.jobs ?? [] });
   if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) { if (W.beforeCancel) W.beforeCancel(W); return json({}, W.cancelStatus); }
+  if ((m = path.match(/^\/actions\/runs\/(\d+)$/))) return json({ status: W.runs.find((r) => r.id === Number(m[1]))?.status ?? "completed" });
   if (path.endsWith("/dispatches")) {
     if (W.dispatchThrow) throw new TypeError("network down");
     return new Response(null, { status: W.dispatchStatus });
@@ -212,7 +256,7 @@ async function call({ dry = false, secret = "s3cret", envOver = {}, at = T0 } = 
   clock = T0;
   return { status: res.status, body };
 }
-const muts = () => W.calls.filter((c) => c.method === "POST" && c.path !== "LEASE").map((c) => c.path);
+const muts = () => W.calls.filter((c) => c.method === "POST" && c.path.startsWith("/")).map((c) => c.path);
 const leased = () => W.calls.some((c) => c.path === "LEASE");
 const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const ok = (c, msg) => { if (!c) throw new Error(msg); };
@@ -328,6 +372,75 @@ const H = [
   ["verify P3 취소 직전 재실행", "같은 상황, 취소 꺼짐(기본) → 변경 없음", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs[0].run_attempt = 2; } });
     await call(); eq(muts().length, 0, "muts");
+  }],
+
+  // pr64-recheck3-20261203 (4차)
+  ["recheck3 P1 임대 RPC 장애", "실행 없음 + 임대 RPC 503 → 알림 1건 + 502, dispatch 없음", async () => {
+    world({ rpcFail: /try_lease/ }); const r = await call();
+    eq(r.status, 502, "status"); eq(W.ntfy.length, 1, "ntfy"); eq(muts().length, 0, "muts"); ok(/임대 RPC/.test(r.body.reason), r.body.reason);
+  }],
+  ["recheck3 P1 임대 RPC 장애", "임대 RPC 타임아웃(예외) → 알림 + 502", async () => {
+    world({ rpcThrow: /try_lease/ }); const r = await call(); eq(r.status, 502, "status"); eq(W.ntfy.length, 1, "ntfy"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck3 P1 임대 RPC 장애", "정상 경합(false)은 알림 없이 leased_elsewhere", async () => {
+    world({ lease: false }); const r = await call(); eq(r.body.act, "leased_elsewhere", "act"); eq(W.ntfy.length, 0, "ntfy");
+  }],
+  ["recheck3 P2 시도 번호 없음", "GitHub 응답에 run_attempt 없음 + 취소 허용 → 취소 안 함(alert)", async () => {
+    const r0 = ghRun(1, "in_progress", { jobs: stuckJobs() }); delete r0.run_attempt;
+    world({ logAge: 20 * M, runs: [r0] }); const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck3 P2 total_count 불일치", "queued 응답이 total_count:1, workflow_runs:[] → 목록 불완전 alert, dispatch 없음", async () => {
+    world({ totalOver: 1 }); const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck3 P2 409", "cancel 409 + 실행이 아직 in_progress → 502(충돌), OK 알림 아님", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 409 });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    eq(r.status, 502, "status"); ok(/충돌/.test(r.body.note), r.body.note); ok(!/→ 실행 #1 취소 요청 OK/.test(W.ntfy[0]), W.ntfy[0]);
+  }],
+  ["recheck3 P2 409", "cancel 409 + 실행이 이미 completed 확인 → 200", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 409,
+      beforeCancel: (w) => { w.runs[0].status = "completed"; } });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); eq(r.status, 200, "status");
+  }],
+  ["recheck3 P2 임대/쿨다운 분리", "취소 → 1분 뒤 실행 사라짐 → 다음 호출이 dispatch(leased_elsewhere 아님), 임대는 호출 끝에 해제", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs = []; } });
+    const c1 = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    eq(c1.body.act, "cancel", "1회차"); eq(W.holder, null, "임대 해제");
+    const c2 = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" }, at: T0 + 60_000 });
+    eq(c2.body.act, "dispatch", "2회차"); eq(muts(), ["/actions/runs/1/cancel", DISPATCH], "muts");
+  }],
+  ["recheck3 P2 임대/쿨다운 분리", "dispatch 뒤 실행이 목록에 늦게 보임 → 1분 뒤 호출은 다시 발사하지 않음", async () => {
+    world(); await call(); W.calls = [];
+    const r = await call({ at: T0 + 60_000 }); eq(r.body.act, "wait", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck3 P2 원장 재확인", "임대 뒤 마지막 목록 조회 중 원장 갱신 → dispatch 안 함", async () => {
+    world({ onList: (st, w) => { if (w.leased && st === "in_progress") w.logAt = clock; } });
+    const r = await call(); eq(muts().length, 0, "muts"); eq(r.body.act, "wait", "act");
+  }],
+  ["recheck3 P2 경보 중복 억제", "같은 정지 상태가 매분 계속 → 처음 1건, 30분 뒤 1건 더", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    for (let i = 0; i < 5; i++) eq((await call({ at: T0 + i * 60_000 })).status, 200, `status ${i}`);
+    eq(W.ntfy.length, 1, "5분간");
+    await call({ at: T0 + 31 * 60_000 }); eq(W.ntfy.length, 2, "31분 뒤");
+  }],
+  ["recheck3 P2 경보 중복 억제", "원인·실행이 바뀌면 바로 새로 알림", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    await call(); W.runs.push(ghRun(2, "pending", { c: 20 * M })); await call({ at: T0 + 60_000 });
+    eq(W.ntfy.length, 2, "ntfy");
+  }],
+  ["recheck3 P2 경보 중복 억제", "중복 억제 저장소 장애여도 경보는 보냄", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], rpcFail: /alert_/ });
+    await call(); await call({ at: T0 + 60_000 }); eq(W.ntfy.length, 2, "ntfy");
+  }],
+  ["recheck3 P2 배포 순서", "README·cron.sql: 기존 cron 중지 → 시크릿 → SQL → 배포 → 401·dry 확인 → 스케줄 순서", async () => {
+    const { readFileSync } = await import("node:fs");
+    const md = readFileSync(join(here, "README.md"), "utf8"), sql = readFileSync(join(here, "cron.sql"), "utf8");
+    const i = md.indexOf("## 배포"), sec = md.slice(i);
+    const order = ["[1]", "Vault", "[2]", "functions deploy", "401", "dry=1", "[3]"].map((k) => sec.indexOf(k));
+    ok(i >= 0 && order.every((x, k) => x >= 0 && (k === 0 || x > order[k - 1])), `README 순서 ${order}`);
+    const so = ["[1]", "unschedule", "[2]", "watchdog_try_lease", "[3]", "cron.schedule"].map((k) => sql.indexOf(k));
+    ok(so.every((x, k) => x >= 0 && (k === 0 || x > so[k - 1])), `cron.sql 순서 ${so}`);
   }],
 ];
 console.log("── 핸들러 테스트 ──");
