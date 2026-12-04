@@ -2,7 +2,15 @@
 -- <ANON_KEY> = 프로젝트 legacy anon 키 (게이트웨이 통과용). 시크릿 값은 저장소에 넣지 말 것.
 
 -- ════ [1] 기존 스케줄 중지 — 배포 맨 처음 (구버전 함수는 헤더 검사 없이 취소·재발사하므로 먼저 끈다) ════
-select cron.unschedule('odte-watchdog') where exists (select 1 from cron.job where jobname='odte-watchdog');
+-- pg_cron이 아직 없는 새 데이터베이스에서도 실패하지 않게: 확장(cron.job)이 있을 때만, 동적 SQL로 중지
+do $$
+begin
+  if to_regclass('cron.job') is not null then
+    if exists (select 1 from pg_extension where extname = 'pg_cron') then
+      execute $q$select cron.unschedule(jobid) from cron.job where jobname = 'odte-watchdog'$q$;
+    end if;
+  end if;
+end $$;
 
 -- ════ [2] 확장·테이블·함수 — 시크릿/Vault 설정 뒤, 함수 배포 전 ════
 -- Vault에 크론 시크릿 저장 (값은 Edge Function의 WATCHDOG_CRON_SECRET과 동일):
@@ -96,9 +104,18 @@ create or replace view public.watchdog_cron_health as
          when r.status_code is null then 'error'
          when r.status_code not between 200 and 299 then 'http_' || r.status_code
          else 'ok' end as verdict
-  from public.watchdog_cron_request q left join net._http_response r on r.id = q.request_id;
+  from public.watchdog_cron_request q left join net._http_response r on r.id = q.request_id
+  union all
+  -- 요청 자체가 없음: 예정 시간대(UTC 평일 13~21시, 스케줄과 같음)인데 최근 5분 안에 기록된 요청이 하나도 없으면 비정상
+  --   (스케줄이 꺼졌거나, 크론 SQL 오류로 INSERT가 롤백됐거나, pg_cron이 멈춤)
+  select now(), null, null, null, null,
+    'last request: ' || coalesce((select max(at)::text from public.watchdog_cron_request), 'never'), 'no_request'
+  where extract(isodow from now() at time zone 'UTC') between 1 and 5
+    and extract(hour from now() at time zone 'UTC') between 13 and 21
+    and coalesce((select max(at) from public.watchdog_cron_request), '-infinity'::timestamptz) < now() - interval '5 minutes';
 -- 오너 점검 (최근 30분의 비정상 호출 — 비어 있어야 정상):
 --   select * from public.watchdog_cron_health where at > now() - interval '30 minutes' and verdict not in ('ok','pending') order by at desc;
+--   예정 시간대에 요청이 끊기면 'no_request' 한 줄이 나온다 (행이 없는 것 = 정상, 요청 누락도 행으로 드러남)
 --   (net._http_response는 기본 6시간 보관 — 그보다 오래된 요청은 no_response로 보일 수 있음)
 
 -- service_role 전용 (점검 뷰는 SQL Editor에서 오너가 조회)

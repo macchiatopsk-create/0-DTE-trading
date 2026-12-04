@@ -181,8 +181,8 @@ globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } 
 let W;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 // GitHub 쪽 실행 (API 모양)
-const ghRun = (id, status, { c = 30 * M, s, u, attempt = 1, branch = "main", jobs = [] } = {}) => ({
-  id, run_attempt: attempt, head_branch: branch, status, created_at: ago(c), run_started_at: ago(s ?? c), updated_at: ago(u ?? s ?? c), jobs,
+const ghRun = (id, status, { c = 30 * M, s, u, attempt = 1, branch = "main", jobs = [], number = 4000 + id } = {}) => ({
+  id, run_number: number, run_attempt: attempt, head_branch: branch, status, created_at: ago(c), run_started_at: ago(s ?? c), updated_at: ago(u ?? s ?? c), jobs,
 });
 const stuckJobs = () => [{ status: "in_progress", created_at: ago(30 * M), started_at: ago(30 * M), completed_at: null,
   steps: [{ name: "python odte.py", status: "in_progress", started_at: ago(30 * M), completed_at: null }] }];
@@ -193,7 +193,7 @@ function world(o = {}) {
     actions: o.actions ?? {}, alertState: null, agesBody: o.agesBody, rpcFail: o.rpcFail, rpcThrow: o.rpcThrow,
     dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false,
     fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false,
-    totalOver: o.totalOver ?? 0 };
+    totalOver: o.totalOver ?? 0, rpcLat: o.rpcLat, ntfyLat: o.ntfyLat, onFetch: o.onFetch };
 }
 // 가짜 Supabase RPC (임대·쿨다운·경보 저장소)
 function fakeRpc(fn, a) {
@@ -226,7 +226,12 @@ function fakeRpc(fn, a) {
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   const method = init.method ?? "GET";
-  clock += W.lat * 1000;
+  // 가상 지연: 요청 제한 시간(AbortSignal.timeout으로 받은 ms)보다 길면 그 시간만큼 지난 뒤 시간 초과
+  const fnName = (url.match(/\/rest\/v1\/rpc\/(\w+)$/) || [])[1];
+  const lat = ((fnName && (W.rpcLat?.[fnName] ?? W.rpcLat?.all)) ?? (url.startsWith("https://ntfy.sh/") ? W.ntfyLat : undefined) ?? W.lat) * 1000, lim = init.signal?.__ms ?? Infinity;
+  if (lat > lim) { clock += lim; throw new DOMException("signal timed out", "TimeoutError"); }
+  clock += lat;
+  if (W.onFetch) W.onFetch(url, W);
   if (url.startsWith("https://ntfy.sh/")) { W.ntfy.push(String(init.body)); return new Response("ok", { status: W.ntfyStatus }); }
   let m;
   if ((m = url.match(/\/rest\/v1\/rpc\/(\w+)$/))) {
@@ -254,6 +259,8 @@ globalThis.fetch = async (url, init = {}) => {
   return json({ message: "not found" }, 404);
 };
 
+// 요청 제한 시간을 가상 시계로 흉내: 실제 타이머 대신 ms만 기록한 신호를 돌려줌
+AbortSignal.timeout = (ms) => { const sg = new AbortController().signal; sg.__ms = ms; return sg; };
 await import(pathToFileURL(join(tmp, "index.ts")).href);
 if (typeof handler !== "function") { console.error("Deno.serve 핸들러를 못 잡음"); process.exit(1); }
 
@@ -266,6 +273,7 @@ async function call({ dry = false, secret = "s3cret", envOver = {}, at = T0 } = 
   const res = await handler(new Request(`https://x/functions/v1/odte-watchdog${dry ? "?dry=1" : ""}`,
     { headers: secret == null ? {} : { "x-watchdog-secret": secret } }));
   const body = await res.json();
+  W.elapsed = clock - at;
   clock = T0;
   return { status: res.status, body };
 }
@@ -341,8 +349,8 @@ const H = [
     world({ runs: Array.from({ length: 600 }, (_, i) => ghRun(i + 1, "pending", { c: 20 * M })) });
     const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
   }],
-  ["recheck P2 임대 만료 / recheck2 P2 cron 제한", "GitHub 요청마다 9초 → 90초 기한 넘으면 변경 없이 502", async () => {
-    world({ lat: 9 }); const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts"); ok(/시간 초과/.test(r.body.reason), r.body.reason);
+  ["recheck P2 임대 만료 / recheck2 P2 cron 제한", "GitHub 요청마다 7초 → 조회 기한(60초) 넘으면 변경 없이 502", async () => {
+    world({ lat: 7 }); const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts"); ok(/시간 초과/.test(r.body.reason), r.body.reason);
   }],
   ["recheck P3 dry", "dry=1 → 실제와 같은 판단(dispatch) 반환, 임대·변경·알림 없음", async () => {
     world(); const r = await call({ dry: true });
@@ -484,6 +492,56 @@ const H = [
     const { readFileSync } = await import("node:fs");
     const md = readFileSync(join(here, "README.md"), "utf8"); const sec = md.slice(md.indexOf("## 배포"), md.indexOf("## 점검"));
     ok(/Authorization: Bearer <ANON_KEY>/.test(sec) && /x-watchdog-secret.{0,20}(빼|없이)/.test(sec) && /"unauthorized"/.test(sec), "README 401 점검 문구");
+  }],
+
+  // pr64-recheck5-20261203 (6차)
+  ["recheck5 P2 POST 직전 장 마감", "16:02:55 ET 시작, 쿨다운 기록 RPC가 7.5초 → 기록 뒤 16:03 넘김 → dispatch POST 없음", async () => {
+    world({ rpcLat: { watchdog_mark_action: 7.5 } }); const r = await call({ at: Date.parse("2026-12-02T21:02:55Z") });
+    eq(muts().length, 0, "muts"); eq(r.body.act, "장외", "act"); ok(W.calls.some((c) => c.path === "RPC:watchdog_mark_action"), "쿨다운 기록 단계까지 못 감");
+  }],
+  ["recheck5 P2 POST 직전 장 마감", "조기 마감일 13:02:55 ET + 쿨다운 기록 7.5초 → dispatch 없음", async () => {
+    world({ rpcLat: { watchdog_mark_action: 7.5 } }); await call({ at: Date.parse("2026-12-24T18:02:55Z") }); eq(muts().length, 0, "muts");
+  }],
+  ["recheck5 P2 응답 예산", "요청 지연 1~12초(8초 넘으면 시간 초과) 어느 경우든 응답까지 115초 이하", async () => {
+    for (const lat of [1, 2, 3, 4, 5, 6, 7, 7.5, 7.9, 9, 12]) {
+      world({ lat }); await call(); ok(W.elapsed <= 115_000, `lat ${lat}s → ${W.elapsed / 1000}초`);
+    }
+  }],
+  ["recheck5 P2 응답 예산", "GitHub·RPC·ntfy 지연 조합(각 0.5~12초) 전부 응답까지 115초 이하", async () => {
+    const L = [0.5, 3, 4, 5.5, 7.9, 12];
+    for (const g of L) for (const rp of L) for (const n of L) {
+      world({ lat: g, rpcLat: { all: rp }, ntfyLat: n }); await call(); ok(W.elapsed <= 115_000, `gh ${g} rpc ${rp} ntfy ${n} → ${W.elapsed / 1000}초`);
+    }
+  }],
+  ["recheck5 P2 응답 예산", "요청마다 4초여도 dispatch·알림·임대 해제까지 마치고 115초 이하", async () => {
+    world({ lat: 4 }); const r = await call();
+    eq(r.body.dispatched, true, "dispatched"); eq(r.body.notified, true, "notified"); eq(W.holder, null, "임대 해제"); ok(W.elapsed <= 115_000, `${W.elapsed}`);
+  }],
+  ["recheck5 P2 요청 누락 감시", "cron.sql 점검 뷰: 예정 시간대에 최근 5분 요청이 없으면 'no_request' 행", async () => {
+    const { readFileSync } = await import("node:fs"); const sql = readFileSync(join(here, "cron.sql"), "utf8");
+    for (const k of ["'no_request'", "max(at) from public.watchdog_cron_request", "interval '5 minutes'", "between 13 and 21"]) ok(sql.includes(k), `cron.sql에 ${k} 없음`);
+  }],
+  ["recheck5 P2 쿨다운 대기는 복구 아님", "dispatch가 계속 403 → 쿨다운 wait가 경보 상태를 안 지움 → 11분간 알림 1건", async () => {
+    world({ dispatchStatus: 403 });
+    for (let m = 0; m <= 11; m++) await call({ at: T0 + m * 60_000 });
+    ok(W.calls.filter((c) => c.path === DISPATCH).length >= 2, "재발사 간격 유지 확인용"); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["recheck5 P2 마지막 재확인 복구", "커밋 조회 500 경보 → 다음 호출 마지막 재확인에서 새 커밋(wait) → 다시 500이면 새로 알림", async () => {
+    world({ fail: /\/commits/ }); await call(); eq(W.ntfy.length, 1, "1회차");
+    W.fail = null; let n = 0;
+    W.onFetch = (url, w) => { if (url.includes("/commits") && ++n === 3) w.logAt = clock; }; // 세 번째 커밋 조회 = 마지막 재확인
+    const r2 = await call({ at: T0 + 60_000 }); ok(/원장 갱신 확인/.test(r2.body.reason), r2.body.reason); W.onFetch = null;
+    W.fail = /\/commits/; await call({ at: T0 + 120_000 }); eq(W.ntfy.length, 2, "재발 알림");
+  }],
+  ["recheck5 P3 실행 링크", "멈춘 실행 경보에 화면 번호(#run_number)와 /actions/runs/<id> 링크", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(47201685397, "in_progress", { number: 4535, jobs: stuckJobs() })] }); await call();
+    ok(W.ntfy[0].includes("#4535") && W.ntfy[0].includes("https://github.com/macchiatopsk-create/0-DTE-trading/actions/runs/47201685397"), W.ntfy[0]);
+  }],
+  ["recheck5 P3 pg_cron 전 [1]", "cron.sql [1]은 cron.job이 없을 때 건너뜀(to_regclass + 동적 SQL), 맨 위 직접 참조 없음", async () => {
+    const { readFileSync } = await import("node:fs"); const sql = readFileSync(join(here, "cron.sql"), "utf8");
+    const sec = sql.slice(sql.indexOf("[1]"), sql.indexOf("[2]"));
+    ok(sec.includes("to_regclass('cron.job')") && sec.includes("execute"), "가드 없음");
+    ok(!/^select cron\./m.test(sec), "[1]에 직접 cron 호출");
   }],
 ];
 console.log("── 핸들러 테스트 ──");

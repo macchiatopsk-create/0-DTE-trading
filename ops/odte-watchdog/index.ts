@@ -8,16 +8,18 @@
 //   WATCHDOG_CRON_SECRET (cron의 Vault 'watchdog_cron_secret'과 같은 값)
 //   NTFY_TOPIC (알림 — 없으면 alert이 502). SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY는 자동 제공
 // @ts-ignore -- Deno/Node 모두 확장자를 붙인 상대 경로가 필요 (tsc의 allowImportingTsExtensions 경고만 무시)
-import { type Action, type Job, type Run, type Snapshot, decide, STALE_S } from "./decide.ts";
+import { type Action, type Job, type Run, type Snapshot, decide, RUN_URL, STALE_S } from "./decide.ts";
 
 const REPO = "macchiatopsk-create/0-dte-trading";
 const WF = "odte.yml";
 const LEASE_S = 180;          // 상호 배제 임대: 핸들러 최대 소요(~115초)보다 길게. 호출이 끝나면 바로 해제 (발사 쿨다운은 별도)
 const ALERT_EVERY_S = 30 * 60; // 같은 상태가 이어질 때 경보 재통지 간격
-// 시간 예산 (요청 1건 ≤ 8초): 조회는 시작 후 75초까지만 시작, 변경 요청은 105초까지만 시작.
-//   최악: 조회 끝 83초 → 쿨다운 기록 91 → 변경 99 → 알림 107 → 임대 해제 115초 < cron 제한 120초 < 임대 180초
-const DEADLINE_MS = 75_000;
-const MUTATE_DEADLINE_MS = 105_000;
+// 시간 예산: 모든 요청(GitHub·RPC·ntfy)의 제한 = min(8초, 응답 마감 115초까지 남은 시간) — 마감 뒤엔 요청을 보내지 않는다.
+//   조회는 시작 후 60초까지만 시작, 발사 POST는 80초까지만 시작 → 후처리(경보 상태·알림·임대 해제 ≤ 3×8초) 몫을 앞에서 남겨 둠.
+//   최악: 조회 끝 68초 → 쿨다운 기록 76 → 발사 88 → 경보 초기화 96 → 알림 104 → 임대 해제 112초 < 마감 115 < cron 제한 120 < 임대 180
+const DEADLINE_MS = 60_000;
+const MUTATE_DEADLINE_MS = 80_000;
+const HARD_MS = 115_000;
 const REQ_MS = 8_000;
 const MAX_PAGES = 5;          // 상태당 100건 × 5쪽. 넘으면 목록 불완전 → alert
 const JOB_LOOKUP_MAX = 3;     // 미완료 실행이 이보다 많으면 잡 조회 생략 (어차피 decide가 alert)
@@ -71,15 +73,23 @@ Deno.serve(async (req: Request) => {
   const mk = marketOpen();
   if (!mk.open) return out({ ok: true, act: "장외", ny: mk.ny });
 
+  // 요청 제한 시간: 8초와 응답 마감까지 남은 시간 중 작은 쪽. 남은 시간이 없으면 요청하지 않음(throw)
+  const budget = () => {
+    const left = start + HARD_MS - Date.now();
+    if (left < 250) throw new Error("응답 시간 예산 소진 — 요청 생략");
+    return AbortSignal.timeout(Math.min(REQ_MS, left));
+  };
   const gh = (path: string, init: RequestInit = {}) => {
     // 기한이 지나면 새 GitHub 요청을 보내지 않음 → 조회는 errors로 남아 alert, 변경은 일어나지 않음
     const limit = init.method === "POST" ? MUTATE_DEADLINE_MS : DEADLINE_MS;
     if (Date.now() - start > limit) return Promise.reject(new Error(`시간 초과(${limit / 1000}초) — GitHub 요청 생략`));
+    let signal: AbortSignal;
+    try { signal = budget(); } catch (e) { return Promise.reject(e); }
     return fetch(`https://api.github.com/repos/${REPO}${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
                  "X-GitHub-Api-Version": "2022-11-28", ...(init.headers || {}) },
-      signal: AbortSignal.timeout(REQ_MS),
+      signal,
     });
   };
   // 알림 전송: 채널이 없거나(NTFY_TOPIC 미설정) 전송 실패면 false — alert은 이때 502로 끝난다(조용한 성공 금지)
@@ -87,7 +97,7 @@ Deno.serve(async (req: Request) => {
   const notify = async (msg: string) => {
     if (!topic) return false;
     try {
-      const r = await fetch(`https://ntfy.sh/${topic}`, { method: "POST", body: msg, signal: AbortSignal.timeout(REQ_MS) });
+      const r = await fetch(`https://ntfy.sh/${topic}`, { method: "POST", body: msg, signal: budget() });
       return r.ok;
     } catch { return false; }
   };
@@ -98,7 +108,7 @@ Deno.serve(async (req: Request) => {
     const r = await fetch(`${sbUrl}/rest/v1/rpc/${fn}`, {
       method: "POST",
       headers: { apikey: sbKey, Authorization: `Bearer ${sbKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(args), signal: AbortSignal.timeout(REQ_MS),
+      body: JSON.stringify(args), signal: budget(),
     });
     if (!r.ok) throw new Error(`${fn} ${r.status}`);
     const t = await r.text();
@@ -142,7 +152,7 @@ Deno.serve(async (req: Request) => {
           got += items.length;
           for (const x of items) {
             if (x.status === "completed") continue; // 조회 사이에 끝난 실행
-            byId.set(x.id, { id: x.id, attempt: Number.isInteger(x.run_attempt) ? x.run_attempt : null,
+            byId.set(x.id, { id: x.id, number: Number.isInteger(x.run_number) ? x.run_number : null, attempt: Number.isInteger(x.run_attempt) ? x.run_attempt : null,
               branch: x.head_branch ?? "", status: x.status ?? st,
               created_at: x.created_at, run_started_at: x.run_started_at, updated_at: x.updated_at });
           }
@@ -180,7 +190,7 @@ Deno.serve(async (req: Request) => {
   }
   const brief = (s: Snapshot) => ({ logAgeS: s.logAgeS, listComplete: s.listComplete, errors: s.errors,
     sinceDispatchS: s.sinceDispatchS,
-    runs: s.runs.map((r) => ({ id: r.id, branch: r.branch, status: r.status, attempt: r.attempt })) });
+    runs: s.runs.map((r) => ({ id: r.id, number: r.number, url: `${RUN_URL}${r.id}`, branch: r.branch, status: r.status, attempt: r.attempt })) });
 
   // 경보 중복 억제 (DB 한 줄에 '현재 경보 상태'를 둔다):
   //   - 전송권을 원자적으로 확보(claim)한 호출만 보낸다 — key가 바뀌었거나, 같은 key라도 30분이 지났을 때
@@ -207,7 +217,8 @@ Deno.serve(async (req: Request) => {
   const resetAlert = () => rpc("watchdog_alert_reset", {}).catch(() => {});
   const finish = async (a: Action, s: Snapshot) => {
     if (a.act === "alert") return raise(a.reason, a.key, s, (s.errors?.length ?? 0) > 0);
-    await resetAlert();
+    // 정상·진행 중 확인이면 경보 상태를 지움 (복구 뒤 재발은 새 경보). 발사 쿨다운 대기는 복구가 아니므로 유지
+    if (!(a.act === "wait" && a.keepAlert)) await resetAlert();
     return out({ ok: true, ...a, snapshot: brief(s) });
   };
 
@@ -238,6 +249,7 @@ Deno.serve(async (req: Request) => {
       return await raise(`변경 직전 원장 재확인 실패: ${errMsg(e)} — dispatch 생략`, "log-recheck", g, true);
     }
     if (again.at !== g.logAt || again.ageS <= STALE_S) {
+      await resetAlert(); // 새 심장박동 확인 = 복구
       return out({ ok: true, act: "wait", reason: `변경 직전 원장 갱신 확인(${again.ageS}초 전) — dispatch 생략` });
     }
     // 처리하는 동안 감시 시간대가 끝났으면 아무것도 안 함 (16:02 / 조기 마감 13:02 경계)
@@ -247,6 +259,10 @@ Deno.serve(async (req: Request) => {
     try { await rpc("watchdog_mark_action", { p_name: "dispatch" }); } catch (e) {
       return await raise(`쿨다운 기록 실패: ${errMsg(e)} — dispatch 생략`, "mark-error", g, true);
     }
+
+    // 쿨다운 기록에 걸린 시간 동안 감시 시간대가 끝났을 수 있으므로 POST 바로 앞에서 한 번 더
+    const mk3 = marketOpen();
+    if (!mk3.open) return out({ ok: true, act: "장외", reason: "쿨다운 기록 중 감시 시간대 종료 — dispatch 생략", ny: mk3.ny });
 
     let status = 0, error = "";
     try {

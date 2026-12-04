@@ -12,6 +12,7 @@ export type Job = {
 };
 export type Run = {
   id: number;
+  number?: number | null;   // run_number — Actions 화면의 #번호 (id와 다름)
   attempt: number | null;   // run_attempt (모르면 null) — 경보 key·표시용
   branch: string; status: string;
   created_at: string; run_started_at?: string | null; updated_at?: string | null;
@@ -25,7 +26,7 @@ export type Snapshot = {
   sinceDispatchS?: number | null; // 마지막 dispatch 뒤 경과 초 (기록 없으면 null, 못 읽었으면 undefined → alert)
 };
 export type Action =
-  | { act: "wait"; reason: string }
+  | { act: "wait"; reason: string; keepAlert?: boolean } // keepAlert: 쿨다운 대기 — 복구가 아니므로 경보 상태를 지우지 않음
   | { act: "alert"; reason: string; key: string }
   | { act: "dispatch"; reason: string };
 
@@ -35,6 +36,7 @@ export const FRESH_S = 4 * 60;    // 이 안에 실행·잡·단계 시각이 �
 export const STUCK_S = 15 * 60;   // 모든 시각이 이보다 묵은 실행은 '멈춤 의심'으로 경보에 표시 (취소는 사람이)
 export const DISPATCH_COOLDOWN_S = 5 * 60; // 발사한 실행이 목록에 늦게 보여도 다시 발사하지 않는 시간
 export const BRANCH = "main";
+export const RUN_URL = "https://github.com/macchiatopsk-create/0-DTE-trading/actions/runs/";
 
 // 실행 하나의 모든 시각(실행·잡·단계). 형식이 깨진 값이 있으면 null (애매 → alert)
 function stamps(r: Run): number[] | null {
@@ -54,7 +56,7 @@ function stamps(r: Run): number[] | null {
   return out;
 }
 
-const label = (r: Run) => `#${r.id}(${r.branch},${r.status},시도${r.attempt ?? "?"})`;
+const label = (r: Run) => `#${r.number ?? "?"}(${r.branch},${r.status},시도${r.attempt ?? "?"}) ${RUN_URL}${r.id}`;
 const ids = (rs: Run[]) => rs.map((r) => `${r.id}.${r.attempt ?? "?"}`).sort().join(",");
 const alert = (code: string, reason: string, rs: Run[] = []): Action => ({ act: "alert", reason, key: `${code}|${ids(rs)}` });
 
@@ -73,7 +75,7 @@ export function decide(s: Snapshot, now: number): Action {
       return alert("no-cooldown", `${mins}, 실행 없음 — 발사 쿨다운 기록을 확인 못 함`);
     }
     if (since !== null && since < DISPATCH_COOLDOWN_S) {
-      return { act: "wait", reason: `${mins}, 실행 없음 — ${Math.round(since)}초 전 발사, 목록 반영 대기` };
+      return { act: "wait", reason: `${mins}, 실행 없음 — ${Math.round(since)}초 전 발사, 목록 반영 대기`, keepAlert: true };
     }
     return { act: "dispatch", reason: `${mins}, 미완료 odte.yml 실행 없음(모든 브랜치)` };
   }

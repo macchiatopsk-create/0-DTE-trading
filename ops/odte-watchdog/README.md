@@ -51,10 +51,13 @@ GitHub 상태는 읽은 순간부터 바뀌고 cancel API는 시도 번호를 �
 dispatch가 필요해 보이면:
 1. **상호 배제 임대**(`watchdog_try_lease`, 180초, 소유자 토큰)를 잡는다. 경합(`false`)이면 아무것도 안 함. RPC 오류·타임아웃이면 **알림 + 502**.
 2. 상태를 다시 수집·판단. 3. 마지막 목록 조회 **뒤** 원장 커밋을 한 번 더 읽어 바뀌었으면 wait.
+   새 커밋이 보이면 복구로 보고 경보 상태도 지운다.
 4. 뉴욕 시각을 다시 확인해 감시 시간대(16:02, 조기 마감일 13:02)가 끝났으면 아무것도 안 함.
-5. **발사 쿨다운**(`watchdog_mark_action`)을 먼저 기록(못 하면 발사 안 함) → dispatch. 6. 호출이 끝나면 임대를 바로 해제.
+5. **발사 쿨다운**(`watchdog_mark_action`)을 먼저 기록(못 하면 발사 안 함) → **POST 바로 앞에서 시간대를 한 번 더 확인** → dispatch.
+6. 호출이 끝나면 임대를 바로 해제.
 
-시간 예산: 요청 1건 8초 제한, 조회는 시작 후 75초·발사는 105초까지만 시작 → 응답 ~115초 안(cron 제한 120초, 임대 180초).
+시간 예산: 모든 요청(GitHub·RPC·ntfy)의 제한은 min(8초, 응답 마감 115초까지 남은 시간)이고 마감 뒤엔 요청하지 않는다.
+조회는 시작 후 60초·발사 POST는 80초까지만 시작해 후처리(경보 상태·알림·임대 해제) 몫을 남겨 둔다 → 응답은 115초 안(cron 제한 120초, 임대 180초).
 dispatch 실패는 경보 + 502. dispatch는 됐는데 알림이 실패하면 `dispatched:true, notified:false, retry:"notify"`로 **502** —
 발사는 쿨다운 때문에 반복되지 않고, 크론 점검 뷰에 비정상 응답으로 남는다.
 
@@ -63,12 +66,14 @@ dispatch 실패는 경보 + 502. dispatch는 됐는데 알림이 실패하면 `d
 DB 한 줄(`watchdog_alert_state`)에 현재 경보 key(원인 코드 + 실행 id·시도)와 마지막 전송 시각을 둔다.
 - `watchdog_alert_claim`: key가 바뀌었거나, 전송 기록이 없거나, 30분이 지났을 때만 **원자적으로** 전송권을 얻는다 → 동시 호출이 같은 경보를 두 번 보내지 않음.
 - 전송 실패면 `watchdog_alert_release` → 다음 호출이 다시 보낸다.
-- 정상(wait)·발사 성공이면 `watchdog_alert_reset` → 복구 뒤 재발한 장애는 같은 원인이라도 새로 알린다.
+- 정상(원장 신선·진척 확인·마지막 재확인에서 새 커밋)·발사 성공이면 `watchdog_alert_reset` → 복구 뒤 재발한 장애는 같은 원인이라도 새로 알린다.
+  **발사 쿨다운 대기(wait)는 복구가 아니므로 지우지 않는다** — 발사가 계속 거절돼도 같은 경보는 30분에 한 번.
 - 저장소 장애면 그냥 보낸다. 알림 채널이 없거나(`NTFY_TOPIC` 미설정) 전송이 실패하면 502(조용한 성공 금지).
 
 ## 수동 취소 (경보를 받았을 때)
 
-1. GitHub 저장소 → **Actions** → 왼쪽 `odte-mock`(odte.yml) → 경보에 적힌 실행 번호(`#id`)를 연다.
+1. 경보에 적힌 링크(`https://github.com/macchiatopsk-create/0-DTE-trading/actions/runs/<id>`)를 연다.
+   경보의 `#번호`는 Actions 목록에 보이는 `run_number`다(링크의 `<id>`와 다름).
 2. 잡·단계가 정말 멈췄는지 본다(진행 중 단계의 로그가 계속 늘고 있으면 그대로 둔다 — 1분 확인 루프는 원장을 안 바꾸고도 정상일 수 있음).
 3. 멈췄으면 오른쪽 위 **Cancel workflow**. 안 풀리면 몇 분 뒤 한 번 더(또는 `gh run cancel <id>`; 그래도 남으면 GitHub UI의 강제 취소/`force-cancel` API).
 4. 실행이 사라지면 다음 분에 워치독이 자동으로 dispatch한다(따로 발사할 필요 없음).
@@ -85,7 +90,7 @@ DB 한 줄(`watchdog_alert_state`)에 현재 경보 key(원인 코드 + 실행 i
 
 구버전 함수는 `x-watchdog-secret`을 검사하지 않고 취소·재발사까지 하므로, **스케줄을 먼저 끄고 마지막에 켠다.**
 
-1. `cron.sql` 구역 **[1]**만 실행 — 기존 `odte-watchdog` 스케줄 중지.
+1. `cron.sql` 구역 **[1]**만 실행 — 기존 `odte-watchdog` 스케줄 중지 (pg_cron이 아직 없는 DB에서도 그냥 지나감).
 2. 시크릿 설정: Edge Function 시크릿(`GH_WATCHDOG_TOKEN`, `WATCHDOG_CRON_SECRET`, `NTFY_TOPIC`) + Vault(`watchdog_cron_secret`).
 3. `cron.sql` 구역 **[2]** 실행 — 임대/발사 쿨다운/경보 상태 테이블·함수, 크론 응답 점검 뷰, service_role 전용 권한.
 4. Edge Function 배포: `index.ts`와 `decide.ts`를 **함께** (예: 두 파일을 함수 폴더에 두고 `supabase functions deploy odte-watchdog`).
@@ -117,7 +122,7 @@ select * from public.watchdog_cron_health
 where at > now() - interval '30 minutes' and verdict not in ('ok', 'pending') order by at desc;
 ```
 
-`verdict`: `http_401`(Vault 시크릿 불일치), `http_502`(조회 실패·알림 실패 등 — `body` 참고), `timeout`, `no_response`(3분 넘게 응답 없음), `error`.
+`verdict`: `no_request`(예정 시간대인데 최근 5분 요청 기록 없음 — 스케줄 꺼짐·크론 SQL 오류), `http_401`(Vault 시크릿 불일치), `http_502`(조회 실패·알림 실패 등 — `body` 참고), `timeout`, `no_response`(3분 넘게 응답 없음), `error`.
 `net._http_response`는 기본 6시간 보관이라 그보다 오래된 요청은 `no_response`로 보일 수 있다. 장중에 하루 한 번 이 쿼리를 보면 워치독 자체의 고장을 잡는다.
 
 ## 테스트
