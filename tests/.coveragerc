@@ -1,0 +1,16 @@
+[run]
+source = .
+omit =
+    .venv/*
+    tests/*
+
+[report]
+include_namespace_packages = True
+include =
+    odte.py
+    recon.py
+    ui.py
+    webpush.py
+    backtest_0dte.py
+    research/*.py
+precision = 1
