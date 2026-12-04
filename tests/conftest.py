@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def isolate_environment(tmp_path, monkeypatch):
     """All ledger writes go to an empty temporary directory."""
     monkeypatch.setattr(odte, "LOG", tmp_path / "odte_log.json")
+    monkeypatch.setattr(odte, "OUT", tmp_path / "index.html")
     monkeypatch.setattr(realprice, "PATH", tmp_path / "realprice.json")
     monkeypatch.setattr(odte, "_CLOSE_CACHE", {})
 
@@ -25,6 +26,7 @@ def isolate_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", offline)
     # yfinance can use libcurl instead of Python sockets.
     monkeypatch.setattr(odte.yf, "Ticker", offline)
+    monkeypatch.setattr(odte.yf, "download", offline)
 
 
 @pytest.fixture

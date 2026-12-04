@@ -64,8 +64,9 @@ def _hours(hm):
     return int(hm[:2]) + int(hm[3:5]) / 60
 
 
-def _tau(hm, floor=0.02):
-    return max(16.0 - _hours(hm), floor) / 24 / 365
+def _tau(hm, d, floor=0.02):
+    close = A.session_close(d) if d is not None else dt.time(16)
+    return max(close.hour + close.minute / 60 - _hours(hm), floor) / 24 / 365
 
 
 def _strike(ep, oside):
@@ -73,15 +74,15 @@ def _strike(ep, oside):
     return float(round(ep * 0.992)) if oside == "call" else float(round(ep * 1.008))
 
 
-def _option_leg(oside, ep, t_in, exit_px, t_out, iv, spot_in=None):
+def _option_leg(oside, ep, t_in, exit_px, t_out, iv, spot_in=None, *, d=None):
     """(strike, 진입 프리미엄, 청산 프리미엄(스프레드 반영), 손익%, 계약당 손익$) — 모델가.
     spot_in: 진입 순간의 실제 기초가 (VWAP 대기 진입은 기준가 ep와 체결 순간 가격이 다르다)."""
     K = _strike(ep, oside)
     fl = "c" if oside == "call" else "p"
-    prem = bsm(fl, ep if spot_in is None else spot_in, K, _tau(t_in, 0.05), iv)
+    prem = bsm(fl, ep if spot_in is None else spot_in, K, _tau(t_in, d, 0.05), iv)
     if prem <= 0.05:
         return None
-    pex = bsm(fl, exit_px, K, _tau(t_out), iv)
+    pex = bsm(fl, exit_px, K, _tau(t_out, d), iv)
     pct = max((pex - prem) / prem * 100 - SPREAD, -100.0)
     prem = round(prem, 2)
     ex = round(prem * (1 + pct / 100), 2)
@@ -135,6 +136,9 @@ def rebuild_books(trades, sizes, cap0, per_key="per_contract", skip_fund=True, c
 # ───────────────────────── 갭필 / 모멘텀 ─────────────────────────
 def _manage_gap(post, pc, sgn):
     """진입 이후 봉(post)으로 갭필·트레일·타임컷 — 라이브와 같은 5분 폴링."""
+    if post.empty:
+        return dict(res="CUT", exit_px=None, exit_at=None, filled=False, fill_t=None)
+    cut = A.cut_time(post.index[0].date())
     filled, fill_t, ext = False, None, None
     for ts, r in post.iterrows():
         hi, lo, cl = float(r["High"]), float(r["Low"]), float(r["Close"])
@@ -150,12 +154,11 @@ def _manage_gap(post, pc, sgn):
             tp = ext * (1 + A.GAP_TRAIL / 100) if sgn > 0 else ext * (1 - A.GAP_TRAIL / 100)
             if (cl >= tp) if sgn > 0 else (cl <= tp):
                 res = "TRAIL"
-        if res is None and tc >= A.GAP_CUT:
+        if res is None and tc >= cut:
             res = "CUT"
         if res:
             return dict(res=res, exit_px=cl, exit_at=_hm(tc), filled=filled, fill_t=fill_t)
-    cl = float(post["Close"].iloc[-1]) if len(post) else None
-    return dict(res="CUT", exit_px=cl, exit_at=_hm(A.GAP_CUT), filled=filled, fill_t=fill_t)
+    return dict(res="CUT", exit_px=cl, exit_at=_hm(tc), filled=filled, fill_t=fill_t)
 
 
 def recon_gap(g, pc, sgn, t_ref, em="now", idx=0):
@@ -197,11 +200,12 @@ def recon_gap(g, pc, sgn, t_ref, em="now", idx=0):
 
 
 def recon_mom(g, sgn, t_ref):
-    """모멘텀 한 건: 09:45 가격으로 갭 방향 진입, OR 극점 손절 · 트레일 · 14:00 컷 (5분 폴링)."""
+    """모멘텀 한 건: 09:45 가격으로 갭 방향 진입, OR 극점 손절 · 트레일 · 당일 컷 (5분 폴링)."""
     pre = g[g.index.time < t_ref]
     post = g[g.index.time >= t_ref]
     if len(pre) < 1 or len(post) < 1:
         return None
+    cut = A.cut_time(post.index[0].date())
     ep = float(pre["Close"].iloc[-1])
     or_stop = float(g["Low"].iloc[0]) if sgn > 0 else float(g["High"].iloc[0])
     ext = ep
@@ -215,11 +219,11 @@ def recon_mom(g, sgn, t_ref):
             res = "STOP(OR)"
         elif (cl <= tpx) if sgn > 0 else (cl >= tpx):
             res = "TRAIL"
-        elif tc >= A.GAP_CUT:
+        elif tc >= cut:
             res = "CUT"
         if res:
             return dict(ep=ep, or_stop=or_stop, res=res, exit_px=cl, exit_at=_hm(tc))
-    return dict(ep=ep, or_stop=or_stop, res="CUT", exit_px=float(post["Close"].iloc[-1]), exit_at=_hm(A.GAP_CUT))
+    return dict(ep=ep, or_stop=or_stop, res="CUT", exit_px=cl, exit_at=_hm(tc))
 
 
 # ───────────────────────── 3층 ─────────────────────────
@@ -247,7 +251,7 @@ def recon_l3(px, d, iv):
             if st["dev"] > -A.ENTRY_BAND_SIG:
                 continue
             K = float(round(px_ * 0.992))
-            prem = bsm("c", px_, K, _tau(_hm(tc), 0.05), iv)
+            prem = bsm("c", px_, K, _tau(_hm(tc), d, 0.05), iv)
             if prem <= 0.05:
                 return None
             pos = dict(entry_time=_hm(tc), entry_px=round(px_, 2), strike=K, premium=round(prem, 2),
@@ -255,7 +259,7 @@ def recon_l3(px, d, iv):
                        gap=round(st["gap"], 2), rsi=round(st["rsi"], 1), dev=round(st["dev"], 2),
                        tp1_prem=None, tp1_time=None)
             continue
-        cur = round(bsm("c", px_, pos["strike"], _tau(_hm(tc)), iv), 2)
+        cur = round(bsm("c", px_, pos["strike"], _tau(_hm(tc), d), iv), 2)
         if not pos["tp1_prem"] and px_ >= w and cur > 0:
             pos["tp1_prem"], pos["tp1_time"] = cur, _hm(tc)
         reason = None
@@ -309,11 +313,11 @@ def to_rt_basis(log, px, iv_of):
         if s0 is None or s1 is None:
             return None
         fl, K, iv = ("c" if side == "call" else "p"), float(t["strike"]), iv_of(d)
-        p0 = round(bsm(fl, s0, K, _tau(t_in), iv), 2)
-        p1 = bsm(fl, s1, K, _tau(t_out), iv)
+        p0 = round(bsm(fl, s0, K, _tau(t_in, d), iv), 2)
+        p1 = bsm(fl, s1, K, _tau(t_out, d), iv)
         t1 = None
         if tp1_time and _spot(px, d, tp1_time) is not None:
-            t1 = round(bsm(fl, _spot(px, d, tp1_time), K, _tau(tp1_time), iv), 2)
+            t1 = round(bsm(fl, _spot(px, d, tp1_time), K, _tau(tp1_time, d), iv), 2)
             p1 = 0.5 * t1 + 0.5 * p1
         if p0 <= 0.05:
             return None
@@ -438,10 +442,13 @@ def main(market=None, now=None):
 
     for d in days:
         dstr = str(d)
+        close = A.session_close(d)
         g = px[px.index.date == d]
-        g = g[(g.index.time >= dt.time(9, 30)) & (g.index.time < dt.time(16, 0))]
+        g = g[(g.index.time >= dt.time(9, 30)) & (g.index.time < close)]
+        session_bars = (close.hour * 60 + close.minute - (9 * 60 + 30)) // 5
+        min_bars = math.ceil(session_bars * 60 / 78)  # 정규장 78봉 중 60봉과 같은 비율
         pc = prevc.get(d)
-        if len(g) < 60 or pc is None:
+        if len(g) < min_bars or pc is None:
             rep.append(f"  {d} 데이터 부족 ({len(g)}봉) — 건너뜀")
             continue
         o0 = float(g["Open"].iloc[0])
@@ -486,7 +493,7 @@ def main(market=None, now=None):
                 if x.get("no_spot"):
                     _skip("11:30까지 진입 자리 없음"); continue
                 oside = "put" if sgn > 0 else "call"
-                leg = _option_leg(oside, x["ep"], x["at"], x["exit_px"], x["exit_at"], iv, spot_in=x["spot"])
+                leg = _option_leg(oside, x["ep"], x["at"], x["exit_px"], x["exit_at"], iv, spot_in=x["spot"], d=d)
                 if leg is None:
                     continue
                 K, prem, ex, pct, per = leg
@@ -519,7 +526,7 @@ def main(market=None, now=None):
                 conf = (sgn > 0 and vc < 0) or (sgn < 0 and vc > 0)
                 mm = recon_mom(g, sgn, t945) if conf else None
                 oside = "call" if sgn > 0 else "put"
-                leg = _option_leg(oside, mm["ep"], "09:45", mm["exit_px"], mm["exit_at"], iv) if mm else None
+                leg = _option_leg(oside, mm["ep"], "09:45", mm["exit_px"], mm["exit_at"], iv, d=d) if mm else None
                 if not conf:
                     mtr["skips"] = mkeep + [dict(d=dstr, reason="VIX역행", gap=round(gp, 3), vchg=round(vc, 2),
                                                  cover=round(xg["cover"], 2), recon=True)]
