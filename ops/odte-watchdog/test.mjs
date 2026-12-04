@@ -52,35 +52,34 @@ const J = ({ c = 30 * M, s, done, status = "in_progress", steps = [] } = {}) =>
   ({ status, created_at: ago(c), started_at: ago(s ?? c), completed_at: ago(done), steps });
 const S = (name, status, s, done) => ({ name, status, started_at: ago(s), completed_at: ago(done) });
 const snap = (logAgeS, runs = [], o = {}) =>
-  ({ logAgeS, runs, listComplete: true, errors: [], allowCancel: false, sinceDispatchS: null, sinceCancelS: null, ...o });
-const ON = { allowCancel: true };
+  ({ logAgeS, runs, listComplete: true, errors: [], sinceDispatchS: null, ...o });
+const ON = {}; // (예전 '취소 허용' 행 표시 — 자동 취소가 없어져 판단에 영향 없음)
 // 30분째 멈춘 main 실행 (모든 시각 30분 전)
 const stuck = (id = 1, o = {}) => R(id, "in_progress", { jobs: [J({ steps: [S("python odte.py", "in_progress", 30 * M)] })], ...o });
 
 // ── ① decide() 시나리오 표 ──
-// src: 출처(리뷰 파일·지적) / want: 기대 동작 (cancel이면 runId까지)
+// src: 출처(리뷰 파일·지적) / want: 기대 동작. 자동 취소는 없으므로 예전 cancel 기대 행은 모두 "멈춘 실행 → alert"로 바뀜
 const TABLE = [
   // 기본 규칙
   ["기본", "원장 2분 전 갱신 → wait", snap(120), "wait"],
   ["기본", "원장 시각 모름 → alert", snap(null), "alert"],
   ["기본", "원장 7분 이하(경계 420초) → wait", snap(420, [], ON), "wait"],
   ["기본", "원장 8분 묵음 + 미완료 실행 없음 → dispatch", snap(8 * M), "dispatch"],
-  ["기본", "취소 허용 + 하나뿐인 main 첫 시도 실행 전부 30분 정지 + 원장 20분 → cancel", snap(20 * M, [stuck(7)], ON), "cancel:7"],
-  ["기본", "같은 상황, 취소 꺼짐(기본값) → alert", snap(20 * M, [stuck(7)]), "alert"],
-  ["기본", "원장 10분(15분 미만) + 멈춘 실행, 취소 허용 → alert(취소 안 함)", snap(10 * M, [stuck()], ON), "alert"],
-  ["기본", "잡 정보 없음(조회 생략) + 취소 허용 → alert", snap(20 * M, [R(1, "in_progress")], ON), "alert"],
+  ["recheck4 범위 축소", "하나뿐인 main 실행 전부 30분 정지 + 원장 20분 → alert:stuck(예전 cancel, 이제 수동 취소 안내)", snap(20 * M, [stuck(7)]), "alert:stuck"],
+  ["기본", "원장 10분(15분 미만) + 멈춘 실행 → alert(취소 안 함)", snap(10 * M, [stuck()], ON), "alert"],
+  ["기본", "잡 정보 없음(조회 생략) → alert", snap(20 * M, [R(1, "in_progress")], ON), "alert"],
   ["기본", "시각 형식 깨짐 → alert", snap(20 * M, [{ ...stuck(), updated_at: "garbage" }], ON), "alert"],
   ["기본", "단계 시각 하나만 14분 전(나머지 30분) → alert(취소 안 함)",
     snap(20 * M, [R(1, "in_progress", { jobs: [J({ steps: [S("python odte.py", "completed", 30 * M, 14 * M)] })] })], ON), "alert"],
 
   // pr64-20261203 (1차)
-  ["pr64 P2 브랜치 범위", "원장 20분 + test 브랜치의 멈춘 실행 하나, 취소 허용 → alert(다른 브랜치 취소 안 함)",
+  ["pr64 P2 브랜치 범위", "원장 20분 + test 브랜치의 멈춘 실행 하나 → alert(다른 브랜치 취소 안 함)",
     snap(20 * M, [stuck(3, { branch: "test" })], ON), "alert"],
   ["pr64 P2 브랜치 범위", "원장 8분 + test 브랜치 새 실행(1분 전) → wait(main 재발사 안 함)",
     snap(8 * M, [R(3, "pending", { c: 60, branch: "test" })]), "wait"],
   ["pr64 P2 브랜치 범위", "원장 20분 + test 브랜치 실행이 슬롯 점유 → alert(dispatch 안 함)",
     snap(20 * M, [R(3, "in_progress", { c: 60, branch: "test" })], ON), "alert"],
-  ["pr64 P2 점유/대기", "멈춘 점유 + 새 pending 백업, 원장 20분, 취소 허용 → alert(무한 대기도 취소도 아님)",
+  ["pr64 P2 점유/대기", "멈춘 점유 + 새 pending 백업, 원장 20분 → alert(무한 대기도 취소도 아님)",
     snap(20 * M, [stuck(1), R(2, "pending", { c: 60 })], ON), "alert"],
   ["pr64 P2 점유/대기", "8분 전 생성·30초 전 시작한 실행, 원장 8분 → wait(재발사 안 함)",
     snap(8 * M, [R(1, "in_progress", { c: 8 * M, s: 30 })], ON), "wait"],
@@ -92,7 +91,7 @@ const TABLE = [
   // pr64-recheck-20261203 (2차)
   ["recheck P1 단계 진척", "잡 5분 전 시작·새 단계 6초 전 진입, 원장 8분 → wait",
     snap(8 * M, [R(1, "in_progress", { c: 6 * M, jobs: [J({ c: 5 * M, steps: [S("python odte.py", "in_progress", 6)] })] })], ON), "wait"],
-  ["recheck P1 단계 진척", "같은 실행, 원장 20분, 취소 허용 → alert(진행 중 잡 취소 안 함)",
+  ["recheck P1 단계 진척", "같은 실행, 원장 20분 → alert(진행 중 잡 취소 안 함)",
     snap(20 * M, [R(1, "in_progress", { c: 6 * M, jobs: [J({ c: 5 * M, steps: [S("python odte.py", "in_progress", 6)] })] })], ON), "alert"],
   ["recheck P1 pending이 queued 가림", "15분 된 queued + 50초 된 pending, 원장 10분 → wait",
     snap(10 * M, [R(1, "queued", { c: 15 * M, jobs: [] }), R(2, "pending", { c: 50 })], ON), "wait"],
@@ -103,7 +102,7 @@ const TABLE = [
   ["recheck P2 취소 후 후속", "취소 뒤 남은 실행 없음, 원장 16분 → dispatch(다음 분 호출에서)", snap(16 * M, [], ON), "dispatch"],
   ["recheck P2 재실행 시도", "40분 전 생성·15초 전 2번째 시도 queued, 원장 8분 → wait",
     snap(8 * M, [R(1, "queued", { c: 40 * M, s: 15, attempt: 2, jobs: [] })], ON), "wait"],
-  ["recheck P2 재실행 시도", "같은 실행, 원장 20분, 취소 허용 → alert(재실행은 취소 안 함)",
+  ["recheck P2 재실행 시도", "같은 실행, 원장 20분 → alert(재실행은 취소 안 함)",
     snap(20 * M, [R(1, "queued", { c: 40 * M, s: 15, attempt: 2, jobs: [] })], ON), "alert"],
   ["recheck P2 조회 실패", "실행 상태 조회 503 → alert(실패를 '실행 중'으로 보고 취소하지 않음)",
     snap(20 * M, [stuck()], { ...ON, errors: ["jobs(#1) 503"] }), "alert"],
@@ -111,46 +110,54 @@ const TABLE = [
   // pr64-recheck2-20261203 (3차)
   ["recheck2 P1 취소 직전 커밋", "마지막 커밋 직후 다음 호출: 원장 1분, 실행 없음 → wait", snap(60, [], ON), "wait"],
   ["recheck2 P1 취소 직전 커밋", "그 뒤 원장이 다시 8분 묵고 실행 없음 → dispatch(감시 공백 안 남김)", snap(8 * M, [], ON), "dispatch"],
-  ["recheck2 P1 1분 루프", "1분 확인 루프 단계 40분째 진행(원장 불변), 원장 20분, 취소 허용 → alert(취소 안 함)",
+  ["recheck2 P1 1분 루프", "1분 확인 루프 단계 40분째 진행(원장 불변), 원장 20분 → alert(취소 안 함)",
     snap(20 * M, [R(1, "in_progress", { c: 45 * M, jobs: [J({ c: 45 * M, steps: [S("python odte.py", "completed", 44 * M, 41 * M), S("1분 확인 루프", "in_progress", 40 * M)] })] })], ON), "alert"],
-  ["recheck2 P2 같은 ID 새 시도", "모든 시각 20분 전인 2번째 시도, 원장 20분, 취소 허용 → alert",
+  ["recheck2 P2 같은 ID 새 시도", "모든 시각 20분 전인 2번째 시도, 원장 20분 → alert",
     snap(20 * M, [stuck(1, { attempt: 2, c: 60 * M, s: 20 * M })], ON), "alert"],
   ["recheck2 P2 100건 밖", "목록 불완전(페이지 상한 초과) → alert(실행 없다고 보고 발사하지 않음)",
     snap(20 * M, [], { ...ON, listComplete: false }), "alert"],
-  ["recheck2 P2 다른 브랜치 슬롯", "feature 브랜치가 슬롯 점유 + main pending 10분, 원장 20분, 취소 허용 → alert",
+  ["recheck2 P2 다른 브랜치 슬롯", "feature 브랜치가 슬롯 점유 + main pending 10분, 원장 20분 → alert",
     snap(20 * M, [stuck(5, { branch: "feature" }), R(6, "pending", { c: 10 * M, jobs: [] })], ON), "alert"],
 
   // 898557ff 독립 검증
-  ["verify P2 잡·단계 누락", "잡 목록이 빈 배열 + 40분 정지, 취소 허용 → alert(1분 루프 확인 불가)",
+  ["verify P2 잡·단계 누락", "잡 목록이 빈 배열 + 40분 정지 → alert(1분 루프 확인 불가)",
     snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [] })], ON), "alert"],
-  ["verify P2 잡·단계 누락", "잡에 steps 필드 없음 + 40분 정지, 취소 허용 → alert",
+  ["verify P2 잡·단계 누락", "잡에 steps 필드 없음 + 40분 정지 → alert",
     snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [{ status: "in_progress", created_at: ago(40 * M), started_at: ago(40 * M) }] })], ON), "alert"],
   ["verify P2 잡·단계 누락", "in_progress 잡인데 steps 빈 배열 + 40분 정지 → alert",
     snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [J({ c: 40 * M, steps: [] })] })], ON), "alert"],
   ["verify P2 잡·단계 누락", "잡 둘 중 하나만 steps 누락 → alert",
     snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [J({ c: 40 * M, steps: [S("python odte.py", "in_progress", 40 * M)] }), { status: "in_progress", created_at: ago(40 * M) }] })], ON), "alert"],
-  ["verify P2 잡·단계 누락", "러너 대기 queued 잡(단계 아직 없음) 40분 정지, 취소 허용 → cancel(본래 대상 상황)",
-    snap(20 * M, [R(4, "queued", { c: 40 * M, jobs: [J({ c: 40 * M, status: "queued", steps: [] })] })], ON), "cancel:4"],
+  ["verify P2 잡·단계 누락", "러너 대기 queued 잡(단계 아직 없음) 40분 정지 → alert:stuck(예전 cancel)",
+    snap(20 * M, [R(4, "queued", { c: 40 * M, jobs: [J({ c: 40 * M, status: "queued", steps: [] })] })], ON), "alert:stuck"],
   ["verify P3 생성 직후 미반영", "막 생성돼 아직 목록에 안 보이는 실행 → 실행 없음으로 보여 dispatch(알려진 잔여, README 참고)",
     snap(8 * M, []), "dispatch"],
 
   // pr64-recheck3-20261203 (4차)
-  ["recheck3 P2 시도 번호 없음", "run_attempt 누락(null) + 30분 정지, 취소 허용 → alert(첫 시도로 가정 안 함)",
+  ["recheck3 P2 시도 번호 없음", "run_attempt 누락(null) + 30분 정지 → alert(첫 시도로 가정 안 함)",
     snap(20 * M, [stuck(1, { attempt: null })], ON), "alert"],
-  ["recheck3 P2 진행 단계 시작 시각 없음", "오래된 잡 안 in_progress 단계 started_at=null, 취소 허용 → alert",
+  ["recheck3 P2 진행 단계 시작 시각 없음", "오래된 잡 안 in_progress 단계 started_at=null → alert",
     snap(20 * M, [R(1, "in_progress", { jobs: [J({ steps: [S("python odte.py", "completed", 30 * M, 29 * M), S("Run python odte.py", "in_progress", null)] })] })], ON), "alert"],
-  ["recheck3 P2 진행 단계 시작 시각 없음", "in_progress 잡 started_at=null, 취소 허용 → alert",
+  ["recheck3 P2 진행 단계 시작 시각 없음", "in_progress 잡 started_at=null → alert",
     snap(20 * M, [R(1, "in_progress", { jobs: [{ status: "in_progress", created_at: ago(30 * M), started_at: null, steps: [S("python odte.py", "completed", 30 * M, 29 * M)] }] })], ON), "alert"],
-  ["recheck3 P2 임대/쿨다운 분리", "취소 1분 뒤 실행이 사라짐(취소 쿨다운 중, 발사 기록 없음) → dispatch",
-    snap(16 * M, [], { ...ON, sinceCancelS: 60 }), "dispatch"],
+  ["recheck3 P2 임대/쿨다운 분리", "사람이 취소해 실행이 사라짐(발사 기록 없음) → dispatch",
+    snap(16 * M, []), "dispatch"],
   ["recheck3 P2 임대/쿨다운 분리", "발사 60초 뒤 실행이 아직 목록에 없음 → wait(발사 쿨다운 5분)",
     snap(9 * M, [], { sinceDispatchS: 60 }), "wait"],
   ["recheck3 P2 임대/쿨다운 분리", "발사 6분 뒤에도 실행 없음 → dispatch(쿨다운 지남)",
     snap(14 * M, [], { sinceDispatchS: 6 * M }), "dispatch"],
-  ["recheck3 P2 임대/쿨다운 분리", "취소 4분 뒤에도 같은 실행이 30분 정지 상태로 남음 → alert(반복 취소 안 함)",
-    snap(20 * M, [stuck(7)], { ...ON, sinceCancelS: 4 * M }), "alert"],
   ["recheck3 P2 임대/쿨다운 분리", "쿨다운 기록을 못 읽음(undefined) → dispatch 대신 alert",
     snap(9 * M, [], { sinceDispatchS: undefined }), "alert"],
+
+  // pr64-recheck4-20261203 (5차) — 자동 취소 제거로 P1(취소 직전 잡 시작)·P2(단계 이름 null)는 경로 자체가 없어짐
+  ["recheck4 P1 취소 직전 잡 시작", "러너 대기 잡이 방금 시작(5초 전), 원장 20분 → alert(어떤 경우에도 cancel 없음)",
+    snap(20 * M, [R(1, "in_progress", { c: 40 * M, jobs: [J({ c: 40 * M, s: 5, steps: [S("Set up job", "in_progress", 5)] })] })]), "alert"],
+  ["recheck4 P2 단계 이름 null", "진행 중 단계 name=null + 모든 시각 30분 전, 원장 30분 → alert:stuck(cancel 없음)",
+    snap(30 * M, [R(1, "in_progress", { jobs: [J({ steps: [S(null, "in_progress", 30 * M)] })] })]), "alert:stuck"],
+  ["recheck4 P2 쿨다운 필드", "발사 쿨다운 값이 숫자·null이 아님(NaN) → alert(dispatch 안 함)",
+    snap(9 * M, [], { sinceDispatchS: NaN }), "alert"],
+  ["recheck4 범위 축소", "다른 브랜치 실행만 30분 정지 → alert:stuck (어느 브랜치든 자동 조치 없음)",
+    snap(30 * M, [stuck(3, { branch: "feature" })]), "alert:stuck"],
 ];
 
 let pass = 0, fail = 0;
@@ -162,7 +169,7 @@ console.log("── decide() 시나리오 표 ──");
 for (const [src, name, s, want] of TABLE) {
   clock = T0;
   const a = decide(s, T0);
-  const got = a.act === "cancel" ? `cancel:${a.runId}` : a.act;
+  const got = a.act === "alert" && want.startsWith("alert:") ? `alert:${a.key.split("|")[0]}` : a.act;
   report(got === want, `[${src}] ${name}`, `기대 ${want}, 실제 ${got} (${a.reason})`);
 }
 
@@ -183,9 +190,9 @@ function world(o = {}) {
   clock = T0;
   W = { logAt: o.logAge === null ? null : T0 - (o.logAge === undefined ? 10 * M : o.logAge) * 1000, runs: o.runs ?? [], calls: [], ntfy: [],
     lease: o.lease ?? true, leaseStatus: o.leaseStatus ?? 200, onLease: o.onLease, lat: o.lat ?? 0, holder: null,
-    actions: o.actions ?? {}, alerts: {}, rpcFail: o.rpcFail, rpcThrow: o.rpcThrow,
-    dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false, cancelStatus: o.cancelStatus ?? 202,
-    fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false, beforeCancel: o.beforeCancel,
+    actions: o.actions ?? {}, alertState: null, agesBody: o.agesBody, rpcFail: o.rpcFail, rpcThrow: o.rpcThrow,
+    dispatchStatus: o.dispatchStatus ?? 204, dispatchThrow: o.dispatchThrow ?? false,
+    fail: o.fail, onList: o.onList, ntfyStatus: o.ntfyStatus ?? 200, noTotal: o.noTotal ?? false,
     totalOver: o.totalOver ?? 0 };
 }
 // 가짜 Supabase RPC (임대·쿨다운·경보 저장소)
@@ -203,10 +210,16 @@ function fakeRpc(fn, a) {
     case "watchdog_mark_action": W.actions[a.p_name] = clock; return new Response(null, { status: 204 });
     case "watchdog_action_ages": {
       const age = (k) => (W.actions[k] == null ? null : (clock - W.actions[k]) / 1000);
-      return json({ dispatch: age("dispatch"), cancel: age("cancel") });
+      return json(W.agesBody ?? { dispatch: age("dispatch") });
     }
-    case "watchdog_alert_due": return json(!(W.alerts[a.p_key] > clock - a.p_every_s * 1000));
-    case "watchdog_alert_sent": W.alerts[a.p_key] = clock; return new Response(null, { status: 204 });
+    case "watchdog_alert_claim": { // cron.sql과 같은 규칙: key가 다르거나, 전송 기록 없거나, 간격 지남 → 원자적으로 확보
+      const st = W.alertState;
+      if (st && st.key === a.p_key && st.sentAt != null && st.sentAt >= clock - a.p_every_s * 1000) return json(false);
+      W.alertState = { key: a.p_key, sentAt: clock }; return json(true);
+    }
+    case "watchdog_alert_release":
+      if (W.alertState?.key === a.p_key) W.alertState.sentAt = null; return new Response(null, { status: 204 });
+    case "watchdog_alert_reset": if (W.alertState?.key != null) W.alertState = { key: null, sentAt: null }; return new Response(null, { status: 204 });
   }
   return json({ message: "no fn" }, 404);
 }
@@ -232,7 +245,7 @@ globalThis.fetch = async (url, init = {}) => {
     return json({ ...(W.noTotal ? {} : { total_count: total }), workflow_runs: all.slice((page - 1) * 100, page * 100).map(({ jobs, hidden, ...r }) => r) });
   }
   if ((m = path.match(/^\/actions\/runs\/(\d+)\/jobs/))) return json({ jobs: W.runs.find((r) => r.id === Number(m[1]))?.jobs ?? [] });
-  if ((m = path.match(/^\/actions\/runs\/(\d+)\/cancel$/))) { if (W.beforeCancel) W.beforeCancel(W); return json({}, W.cancelStatus); }
+  if ((m = path.match(/cancel$/))) return json({}, 202); // 호출되면 안 됨 — 테스트가 W.calls로 검사
   if ((m = path.match(/^\/actions\/runs\/(\d+)$/))) return json({ status: W.runs.find((r) => r.id === Number(m[1]))?.status ?? "completed" });
   if (path.endsWith("/dispatches")) {
     if (W.dispatchThrow) throw new TypeError("network down");
@@ -306,9 +319,9 @@ const H = [
     world({ fail: /\/runs\?status=queued/ }); const r = await call();
     eq(r.status, 502, "status"); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts"); ok(!leased(), "lease함"); eq(W.ntfy.length, 1, "ntfy");
   }],
-  ["recheck P2 조회 실패", "잡 조회 500 → alert(502), 취소 없음 (취소 허용이어도)", async () => {
+  ["recheck P2 조회 실패", "잡 조회 500 → alert(502), 변경 없음", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], fail: /\/jobs/ });
-    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
+    const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
   }],
   ["기본", "커밋 정보 없음 → alert(502), 변경 없음", async () => {
     world({ logAge: null }); const r = await call(); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
@@ -335,18 +348,14 @@ const H = [
     world(); const r = await call({ dry: true });
     eq(r.body.decision.act, "dispatch", "plan"); eq(muts().length, 0, "muts"); ok(!leased(), "lease함"); eq(W.ntfy.length, 0, "ntfy");
   }],
-  ["recheck P3 알림 / pr64 P2 취소 확인", "취소 허용 + 명백히 멈춘 실행 → cancel POST 1회만(force·dispatch 없음), 알림", async () => {
+  ["recheck4 범위 축소 / pr64 P2 취소 확인", "명백히 멈춘 실행 + 예전 WATCHDOG_ALLOW_CANCEL=1 → 무시, cancel POST 없음, 수동 취소 안내 경보", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
     const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
-    eq(r.status, 200, "status"); eq(muts(), ["/actions/runs/1/cancel"], "muts"); eq(W.ntfy.length, 1, "ntfy");
+    eq(r.status, 200, "status"); eq(muts().length, 0, "muts"); eq(W.ntfy.length, 1, "ntfy"); ok(/수동 취소/.test(W.ntfy[0]), W.ntfy[0]);
   }],
-  ["기본", "같은 상황, 취소 꺼짐(기본) → alert만, 변경 없음", async () => {
+  ["기본", "멈춘 실행 → alert만, 변경 없음", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
     const r = await call(); eq(r.body.act, "alert", "act"); eq(r.status, 200, "status"); eq(muts().length, 0, "muts"); eq(W.ntfy.length, 1, "ntfy");
-  }],
-  ["기본", "cancel 500 → 502", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 500 });
-    eq((await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } })).status, 502, "status");
   }],
   ["verify P2 조용한 성공", "NTFY_TOPIC 미설정 + alert → 502(알림 채널 없음), 변경 없음", async () => {
     world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
@@ -364,14 +373,9 @@ const H = [
     world({ runs: [{ ...ghRun(1, "pending", { c: 1 }), hidden: true }] }); const r = await call();
     eq(muts(), [DISPATCH], "muts"); eq(r.status, 200, "status");
   }],
-  ["verify P3 취소 직전 재실행", "수집 뒤·취소 직전에 재실행 도착 → 취소 1건이 새 시도에 닿음(알려진 잔여: API가 시도 번호를 못 받음, 취소 기본 꺼짐)", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs[0].run_attempt = 2; } });
-    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
-    eq(muts(), ["/actions/runs/1/cancel"], "muts"); eq(r.body.attempt, 1, "판단 시점 시도");
-  }],
-  ["verify P3 취소 직전 재실행", "같은 상황, 취소 꺼짐(기본) → 변경 없음", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs[0].run_attempt = 2; } });
-    await call(); eq(muts().length, 0, "muts");
+  ["verify P3 취소 직전 재실행", "멈춘 실행이 재실행(시도 2)이어도 자동 취소 없음 → alert만", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { attempt: 2, jobs: stuckJobs() })] });
+    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
   }],
 
   // pr64-recheck3-20261203 (4차)
@@ -385,30 +389,26 @@ const H = [
   ["recheck3 P1 임대 RPC 장애", "정상 경합(false)은 알림 없이 leased_elsewhere", async () => {
     world({ lease: false }); const r = await call(); eq(r.body.act, "leased_elsewhere", "act"); eq(W.ntfy.length, 0, "ntfy");
   }],
-  ["recheck3 P2 시도 번호 없음", "GitHub 응답에 run_attempt 없음 + 취소 허용 → 취소 안 함(alert)", async () => {
+  ["recheck3 P2 시도 번호 없음", "GitHub 응답에 run_attempt 없음 → alert(시도 ?로 표시), 변경 없음", async () => {
     const r0 = ghRun(1, "in_progress", { jobs: stuckJobs() }); delete r0.run_attempt;
-    world({ logAge: 20 * M, runs: [r0] }); const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
+    world({ logAge: 20 * M, runs: [r0] }); const r = await call();
     eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
   }],
   ["recheck3 P2 total_count 불일치", "queued 응답이 total_count:1, workflow_runs:[] → 목록 불완전 alert, dispatch 없음", async () => {
     world({ totalOver: 1 }); const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
   }],
-  ["recheck3 P2 409", "cancel 409 + 실행이 아직 in_progress → 502(충돌), OK 알림 아님", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 409 });
-    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
-    eq(r.status, 502, "status"); ok(/충돌/.test(r.body.note), r.body.note); ok(!/→ 실행 #1 취소 요청 OK/.test(W.ntfy[0]), W.ntfy[0]);
+  ["recheck3 P2 409 / recheck4 범위 축소", "어떤 상황에서도 /cancel·/force-cancel 호출이 나가지 않음", async () => {
+    const worlds = [{ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] },
+      { logAge: 60 * M, runs: [ghRun(1, "queued", { c: 60 * M, jobs: [] })] },
+      { logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() }), ghRun(2, "pending", { c: 30 * M })] }];
+    for (const o of worlds) { world(o); await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); ok(!W.calls.some((c) => /cancel/.test(c.path)), "cancel 호출"); }
   }],
-  ["recheck3 P2 409", "cancel 409 + 실행이 이미 completed 확인 → 200", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], cancelStatus: 409,
-      beforeCancel: (w) => { w.runs[0].status = "completed"; } });
-    const r = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } }); eq(r.status, 200, "status");
-  }],
-  ["recheck3 P2 임대/쿨다운 분리", "취소 → 1분 뒤 실행 사라짐 → 다음 호출이 dispatch(leased_elsewhere 아님), 임대는 호출 끝에 해제", async () => {
-    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })], beforeCancel: (w) => { w.runs = []; } });
-    const c1 = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" } });
-    eq(c1.body.act, "cancel", "1회차"); eq(W.holder, null, "임대 해제");
-    const c2 = await call({ envOver: { WATCHDOG_ALLOW_CANCEL: "1" }, at: T0 + 60_000 });
-    eq(c2.body.act, "dispatch", "2회차"); eq(muts(), ["/actions/runs/1/cancel", DISPATCH], "muts");
+  ["recheck3 P2 임대/쿨다운 분리", "멈춘 실행 경보 → 사람이 취소해 실행 사라짐 → 1분 뒤 호출이 dispatch(leased_elsewhere 아님), 임대 해제", async () => {
+    world({ logAge: 20 * M, runs: [ghRun(1, "in_progress", { jobs: stuckJobs() })] });
+    const c1 = await call(); eq(c1.body.act, "alert", "1회차");
+    W.runs = [];
+    const c2 = await call({ at: T0 + 60_000 });
+    eq(c2.body.act, "dispatch", "2회차"); eq(muts(), [DISPATCH], "muts"); eq(W.holder, null, "임대 해제");
   }],
   ["recheck3 P2 임대/쿨다운 분리", "dispatch 뒤 실행이 목록에 늦게 보임 → 1분 뒤 호출은 다시 발사하지 않음", async () => {
     world(); await call(); W.calls = [];
@@ -441,6 +441,49 @@ const H = [
     ok(i >= 0 && order.every((x, k) => x >= 0 && (k === 0 || x > order[k - 1])), `README 순서 ${order}`);
     const so = ["[1]", "unschedule", "[2]", "watchdog_try_lease", "[3]", "cron.schedule"].map((k) => sql.indexOf(k));
     ok(so.every((x, k) => x >= 0 && (k === 0 || x > so[k - 1])), `cron.sql 순서 ${so}`);
+  }],
+
+  // pr64-recheck4-20261203 (5차)
+  ["recheck4 P2 쿨다운 필드", "watchdog_action_ages가 {} 반환 → alert(502), dispatch 없음", async () => {
+    world({ agesBody: {} }); const r = await call(); eq(r.body.act, "alert", "act"); eq(r.status, 502, "status"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck4 P2 쿨다운 필드", "dispatch 필드가 문자열(\"5\") → alert, dispatch 없음", async () => {
+    world({ agesBody: { dispatch: "5" } }); const r = await call(); eq(r.body.act, "alert", "act"); eq(muts().length, 0, "muts");
+  }],
+  ["recheck4 P2 장중 재확인", "16:02:50 ET 시작 + 요청마다 3초 → 처리 중 16:03 넘김 → 쿨다운 기록·dispatch 없음", async () => {
+    world({ lat: 3 }); const r = await call({ at: Date.parse("2026-12-02T21:02:50Z") });
+    eq(muts().length, 0, "muts"); eq(r.body.act, "장외", "act"); ok(!W.calls.some((c) => c.path === "RPC:watchdog_mark_action"), "쿨다운 기록함");
+  }],
+  ["recheck4 P2 장중 재확인", "조기 마감일 13:02:50 ET 시작 + 요청마다 3초 → dispatch 없음", async () => {
+    world({ lat: 3 }); const r = await call({ at: Date.parse("2026-12-24T18:02:50Z") }); eq(muts().length, 0, "muts"); eq(r.body.act, "장외", "act");
+  }],
+  ["recheck4 P2 전송권 원자 확보", "같은 조회 장애로 두 호출이 겹침 → ntfy 1건", async () => {
+    world({ fail: /\/commits/ }); await Promise.all([call(), call()]); eq(W.ntfy.length, 1, "ntfy");
+  }],
+  ["recheck4 P2 전송권 원자 확보", "전송 실패면 전송권 해제 → 다음 호출이 다시 보냄", async () => {
+    world({ fail: /\/commits/, ntfyStatus: 500 }); const r1 = await call(); eq(r1.status, 502, "1회차");
+    W.ntfyStatus = 200; const r2 = await call({ at: T0 + 60_000 }); eq(r2.body.notified, true, "2회차 전송"); eq(W.ntfy.length, 2, "시도 수");
+  }],
+  ["recheck4 P2 복구 뒤 재발", "커밋 조회 503 → 정상(wait) 복구 → 30분 안에 다시 503 → 다시 알림", async () => {
+    world({ fail: /\/commits/ }); await call();
+    W.fail = null; W.logAt = T0; eq((await call({ at: T0 + 60_000 })).body.act, "wait", "복구");
+    W.fail = /\/commits/; await call({ at: T0 + 120_000 }); eq(W.ntfy.length, 2, "ntfy");
+  }],
+  ["recheck4 P2 발사 알림 실패", "dispatch 204 + ntfy 429 → 502·dispatched:true·retry:notify, 다음 분 재발사 없음", async () => {
+    world({ ntfyStatus: 429 }); const r = await call();
+    eq(r.status, 502, "status"); eq(r.body.dispatched, true, "dispatched"); eq(r.body.retry, "notify", "retry"); eq(muts(), [DISPATCH], "muts");
+    W.calls = []; const r2 = await call({ at: T0 + 60_000 }); eq(muts().length, 0, "재발사"); eq(r2.body.act, "wait", "act");
+  }],
+  ["recheck4 P2 크론 응답 감시", "cron.sql: 요청 id 기록 + net._http_response 대조 뷰(비정상·타임아웃·응답 누락), README에 점검 쿼리", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(join(here, "cron.sql"), "utf8"), md = readFileSync(join(here, "README.md"), "utf8");
+    for (const k of ["watchdog_cron_request(request_id)", "select net.http_post", "net._http_response", "'no_response'", "'timeout'", "not between 200 and 299"]) ok(sql.includes(k), `cron.sql에 ${k} 없음`);
+    ok(md.includes("watchdog_cron_health"), "README 점검 안내 없음");
+  }],
+  ["recheck4 P2 핸들러 401 확인", "README 배포 점검: Authorization은 유지하고 x-watchdog-secret만 빼서 함수의 401(unauthorized) 확인", async () => {
+    const { readFileSync } = await import("node:fs");
+    const md = readFileSync(join(here, "README.md"), "utf8"); const sec = md.slice(md.indexOf("## 배포"), md.indexOf("## 점검"));
+    ok(/Authorization: Bearer <ANON_KEY>/.test(sec) && /x-watchdog-secret.{0,20}(빼|없이)/.test(sec) && /"unauthorized"/.test(sec), "README 401 점검 문구");
   }],
 ];
 console.log("── 핸들러 테스트 ──");

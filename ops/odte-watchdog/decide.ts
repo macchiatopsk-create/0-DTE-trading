@@ -1,12 +1,10 @@
 // odte-watchdog 판단부 — 입출력 없는 순수 함수 하나.
 // "지금 상태(snapshot) → 할 일 하나"만 정한다. GitHub·DB·시계 접근은 index.ts가 하고, 여기는 받은 값만 본다.
-// 원칙: 되돌릴 수 없는 동작(dispatch·cancel)은 애매함이 전혀 없을 때만. 조금이라도 애매하면 alert.
+// 범위(다섯 차례 리뷰 뒤 축소): 감지 + 알림. 자동 취소는 없다 — 멈춘 실행 취소는 경보를 받은 사람이 한다.
 //   - dispatch: 원장 7분 넘게 묵음 + 모든 브랜치에 odte.yml 미완료 실행이 하나도 없음 (concurrency 그룹 'odte'는 브랜치 공용)
 //     + 직전 dispatch 뒤 5분(쿨다운)이 지남
-//   - cancel: 기본 꺼짐(allowCancel). 켜도 '하나뿐인 main 첫 시도(확인된) 실행 + 실행·잡·단계 시각 전부 15분 넘음 +
-//     원장 15분 넘게 묵음 + 직전 cancel 뒤 10분 지남'일 때만
-//   - 한 번 호출에 한 동작. 취소 뒤 확인·재발사는 다음 분 호출이 상태를 새로 읽고 다시 판단한다.
-// alert에는 key(원인 코드 + 관련 실행)를 붙인다 — index.ts가 같은 key의 반복 알림을 30분에 한 번으로 줄인다.
+//   - 그 밖에 원장이 묵었으면: 최근 진척이 있고 원장 15분 이하면 wait, 아니면 alert
+// alert에는 key(원인 코드 + 관련 실행)를 붙인다 — index.ts가 같은 상태가 이어지는 동안 30분에 한 번만 알린다.
 
 export type Step = { name?: string | null; status?: string | null; started_at?: string | null; completed_at?: string | null };
 export type Job = {
@@ -14,7 +12,7 @@ export type Job = {
 };
 export type Run = {
   id: number;
-  attempt: number | null;   // run_attempt. 응답에 없으면 null(모름) — 첫 시도로 가정하지 않음
+  attempt: number | null;   // run_attempt (모르면 null) — 경보 key·표시용
   branch: string; status: string;
   created_at: string; run_started_at?: string | null; updated_at?: string | null;
   jobs?: Job[]; // 잡 조회를 안 했거나 못 했으면 undefined
@@ -24,23 +22,19 @@ export type Snapshot = {
   runs: Run[];              // odte.yml 미완료 실행, 모든 브랜치
   listComplete: boolean;    // 실행 목록을 빠짐없이 받았는가 (페이지 상한 초과·건수 불일치·조회 실패면 false)
   errors?: string[];        // 조회 실패 내역 — 하나라도 있으면 alert
-  allowCancel?: boolean;    // WATCHDOG_ALLOW_CANCEL=1
-  sinceDispatchS?: number | null; // 마지막 dispatch 뒤 경과 초 (기록 없으면 null, 안 읽었으면 undefined)
-  sinceCancelS?: number | null;   // 마지막 cancel 뒤 경과 초
+  sinceDispatchS?: number | null; // 마지막 dispatch 뒤 경과 초 (기록 없으면 null, 못 읽었으면 undefined → alert)
 };
 export type Action =
   | { act: "wait"; reason: string }
   | { act: "alert"; reason: string; key: string }
-  | { act: "dispatch"; reason: string }
-  | { act: "cancel"; runId: number; attempt: number; reason: string };
+  | { act: "dispatch"; reason: string };
 
 export const STALE_S = 7 * 60;    // 원장이 이보다 묵으면 연쇄 끊김 의심
-export const CANCEL_S = 15 * 60;  // 취소는 원장·모든 시각이 이보다 묵었을 때만
-export const FRESH_S = 4 * 60;    // 이 안에 실행·잡·단계 시각이 있으면 '진행 중'으로 보고 (원장 15분까지) 기다림
+export const QUIET_S = 15 * 60;   // 원장이 이보다 덜 묵었고 최근 진척이 있으면 조용히 기다림
+export const FRESH_S = 4 * 60;    // 이 안에 실행·잡·단계 시각이 있으면 '진행 중'
+export const STUCK_S = 15 * 60;   // 모든 시각이 이보다 묵은 실행은 '멈춤 의심'으로 경보에 표시 (취소는 사람이)
 export const DISPATCH_COOLDOWN_S = 5 * 60; // 발사한 실행이 목록에 늦게 보여도 다시 발사하지 않는 시간
-export const CANCEL_COOLDOWN_S = 10 * 60;  // 같은 취소를 반복하지 않는 시간 (취소 뒤에도 남아 있으면 alert)
 export const BRANCH = "main";
-const LOOP_STEP = /1분 확인 루프/; // 원장을 안 바꾸고도 정상으로 오래 도는 단계 — 생존 신호가 없어 절대 취소 판단에 쓰지 않음
 
 // 실행 하나의 모든 시각(실행·잡·단계). 형식이 깨진 값이 있으면 null (애매 → alert)
 function stamps(r: Run): number[] | null {
@@ -74,50 +68,32 @@ export function decide(s: Snapshot, now: number): Action {
 
   const runs = s.runs;
   if (runs.length === 0) {
-    if (s.sinceDispatchS === undefined) return alert("no-cooldown", `${mins}, 실행 없음 — 발사 쿨다운 기록을 읽지 않음`);
-    if (s.sinceDispatchS != null && s.sinceDispatchS < DISPATCH_COOLDOWN_S) {
-      return { act: "wait", reason: `${mins}, 실행 없음 — ${Math.round(s.sinceDispatchS)}초 전 발사, 목록 반영 대기` };
+    const since = s.sinceDispatchS;
+    if (since === undefined || (since !== null && !Number.isFinite(since))) {
+      return alert("no-cooldown", `${mins}, 실행 없음 — 발사 쿨다운 기록을 확인 못 함`);
+    }
+    if (since !== null && since < DISPATCH_COOLDOWN_S) {
+      return { act: "wait", reason: `${mins}, 실행 없음 — ${Math.round(since)}초 전 발사, 목록 반영 대기` };
     }
     return { act: "dispatch", reason: `${mins}, 미완료 odte.yml 실행 없음(모든 브랜치)` };
   }
 
-  const all: number[] = [];
+  // 실행이 있으면 절대 바꾸지 않는다: 진척이 보이면 (원장 15분까지) 기다리고, 아니면 사람에게 알린다
+  let newest = -Infinity;
+  const stuck: Run[] = [];
   for (const r of runs) {
     const xs = stamps(r);
     if (!xs) return alert("bad-time", `${mins}, 실행 ${label(r)} 시각 형식 이상`, [r]);
-    all.push(...xs);
+    const last = Math.max(...xs);
+    newest = Math.max(newest, last);
+    if (r.jobs && now - last >= STUCK_S * 1000) stuck.push(r);
   }
-  const newestAgo = now - Math.max(...all);
   const who = runs.map(label).join(", ");
-
-  // 최근 진척이 있으면 원장 15분까지는 조용히 기다림 (막 발사된 실행·준비 중인 실행)
-  if (age <= CANCEL_S && newestAgo < FRESH_S * 1000) return { act: "wait", reason: `${mins}, 최근 진척 있음: ${who}` };
-  if (!s.allowCancel) return alert("stale-runs", `${mins}, 미완료 실행 ${who} (취소 꺼짐)`, runs);
-
-  // ── 취소: 아래를 모두 만족할 때만 ──
-  if (runs.length !== 1) return alert("multi", `${mins}, 미완료 실행 여럿: ${who}`, runs);
-  const r = runs[0];
-  if (r.branch !== BRANCH) return alert("other-branch", `${mins}, 다른 브랜치 실행이 슬롯 점유: ${who}`, runs);
-  if (r.attempt !== 1) return alert("attempt", `${mins}, 첫 시도가 아니거나 시도 번호 모름: ${who}`, runs);
-  // 잡·단계 정보가 온전해야 1분 루프 여부를 판단할 수 있다. 비었거나 빠졌으면 alert
-  //   (큐에서 러너를 기다리는 queued 잡만 단계가 비어 있어도 됨 — 아직 아무 단계도 돌지 않음)
-  if (!r.jobs || r.jobs.length === 0) return alert("no-jobs", `${mins}, 잡 정보 없음: ${who}`, runs);
-  if (r.jobs.some((j) => !Array.isArray(j.steps) || (j.steps.length === 0 && j.status !== "queued"))) {
-    return alert("no-steps", `${mins}, 단계 정보 없음: ${who}`, runs);
+  if (age <= QUIET_S && now - newest < FRESH_S * 1000) return { act: "wait", reason: `${mins}, 최근 진척 있음: ${who}` };
+  if (stuck.length) {
+    return alert("stuck", `${mins}, 멈춤 의심 실행 ${stuck.map(label).join(", ")} — 확인 후 GitHub에서 수동 취소 검토 (전체: ${who})`, runs);
   }
-  const steps = r.jobs.flatMap((j) => j.steps as Step[]);
-  // 진행 중인 잡·단계의 시작 시각을 모르면 '방금 시작했는지' 판단 불가
-  if (r.jobs.some((j) => j.status === "in_progress" && !j.started_at) || steps.some((st) => st.status === "in_progress" && !st.started_at)) {
-    return alert("no-start", `${mins}, 진행 중 잡·단계의 시작 시각 없음: ${who}`, runs);
-  }
-  if (steps.some((st) => st.status === "in_progress" && LOOP_STEP.test(st.name ?? ""))) {
-    return alert("loop", `${mins}, 1분 확인 루프 진행 중(생존 판단 불가): ${who}`, runs);
-  }
-  if (age <= CANCEL_S) return alert("young-log", `${mins}(15분 미만), 진척 없는 실행: ${who}`, runs);
-  if (newestAgo < CANCEL_S * 1000) return alert("recent", `${mins}, 15분 안에 활동 흔적: ${who}`, runs);
-  if (s.sinceCancelS === undefined) return alert("no-cooldown", `${mins}, 취소 쿨다운 기록을 읽지 않음: ${who}`, runs);
-  if (s.sinceCancelS != null && s.sinceCancelS < CANCEL_COOLDOWN_S) {
-    return alert("cancel-cooldown", `${mins}, ${Math.round(s.sinceCancelS / 60)}분 전 취소 요청 뒤에도 남음: ${who}`, runs);
-  }
-  return { act: "cancel", runId: r.id, attempt: 1, reason: `${mins}, 실행 ${label(r)} 모든 시각 15분 넘게 정지` };
+  const other = runs.filter((r) => r.branch !== BRANCH);
+  if (other.length) return alert("other-branch", `${mins}, 다른 브랜치 실행이 슬롯 공유: ${who}`, runs);
+  return alert("stale-runs", `${mins}, 미완료 실행 있음: ${who}`, runs);
 }
