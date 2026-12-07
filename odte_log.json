@@ -1621,8 +1621,8 @@
   },
   "2026-12-07": {
    "status": "WAIT_OPEN",
-   "bars": 4,
-   "at": "09:45"
+   "bars": 5,
+   "at": "09:50"
   }
  },
  "vix": {
@@ -1647,12 +1647,12 @@
   "sgn": -1,
   "prev_close": 654.55,
   "open": 646.8,
-  "entry": 645.87,
+  "entry": 645.66,
   "target": 654.55,
-  "room": 1.344,
-  "cover": -0.12,
-  "r50": 647.17,
-  "cur": 645.87,
+  "room": 1.377,
+  "cover": -0.15,
+  "r50": 647.26,
+  "cur": 645.66,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1677,12 +1677,12 @@
     "vw_room": 1.503
    },
    "1h": {
-    "cover": -0.12,
-    "entry": 645.87,
+    "cover": -0.15,
+    "entry": 645.66,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 1.344,
+    "room": 1.377,
     "vw_entry": null,
     "vw_room": null
    }
@@ -1690,9 +1690,9 @@
   "band_px": 644.7,
   "band_t": "09:35",
   "band_room": 1.528,
-  "mfe": 0.113,
-  "mfe_t": "09:30",
-  "mfe_px": 647.53
+  "mfe": 0.144,
+  "mfe_t": "09:45",
+  "mfe_px": 647.73
  },
  "macro": {
   "date": "2026-12-07",
@@ -7453,18 +7453,18 @@
    "prem_src": "실시간(모델가)",
    "iv_m": 0.2558,
    "or_stop": 647.53,
-   "ext": 645.8699951171875,
-   "mfe": 0.0,
-   "mfe_t": null,
-   "mfe_prem": 0.0,
-   "mfe_prem_t": "09:45",
+   "ext": 644.97802734375,
+   "mfe": 0.033,
+   "mfe_t": "09:50",
+   "mfe_prem": 3.3,
+   "mfe_prem_t": "09:50",
    "filled": false,
    "fill_t": null,
    "res": null,
    "cal_iv": 0.5048479948043824,
    "cal_premium": 6.62,
    "cal_version": "ivcal-2026-12-04",
-   "trail_px": 647.81
+   "trail_px": 646.91
   },
   "trades": [
    {
@@ -13252,7 +13252,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-07T09:45:16-05:00",
+ "last_poll": "2026-12-07T09:50:15-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -13908,7 +13908,7 @@
   },
   "live": {
    "d": "2026-12-07",
-   "at": "09:45",
+   "at": "09:50",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -13926,9 +13926,9 @@
      "tk": "SPY",
      "ok": false,
      "wait": false,
-     "why": "커버 -0.52 — 0.40 미만",
-     "gap": -0.449,
-     "cover": -0.52,
+     "why": "커버 -0.03 — 0.40 미만",
+     "gap": -0.661,
+     "cover": -0.03,
      "rv": 0.471,
      "entry": 723.12,
      "target": 728.08,
