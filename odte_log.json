@@ -1634,8 +1634,8 @@
   },
   "2026-12-08": {
    "status": "WAIT_OPEN",
-   "bars": 4,
-   "at": "09:45"
+   "bars": 5,
+   "at": "09:50"
   }
  },
  "vix": {
@@ -1660,12 +1660,12 @@
   "sgn": 1,
   "prev_close": 644.08,
   "open": 646.23,
-  "entry": 649.78,
+  "entry": 651.6,
   "target": 644.08,
-  "room": 0.877,
-  "cover": -1.65,
+  "room": 1.154,
+  "cover": -2.5,
   "r50": 645.86,
-  "cur": 649.78,
+  "cur": 651.6,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1690,14 +1690,14 @@
     "vw_room": 0.579
    },
    "1h": {
-    "cover": -1.65,
-    "entry": 649.78,
+    "cover": -2.5,
+    "entry": 651.6,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.877,
-    "vw_entry": 647.83,
-    "vw_room": 0.579
+    "room": 1.154,
+    "vw_entry": 648.24,
+    "vw_room": 0.642
    }
   },
   "band_px": 648.0,
@@ -7466,18 +7466,18 @@
    "prem_src": "실시간(모델가)",
    "iv_m": 0.2575,
    "or_stop": 645.5,
-   "ext": 649.780029296875,
-   "mfe": 0.0,
-   "mfe_t": null,
-   "mfe_prem": 0.0,
-   "mfe_prem_t": "09:45",
+   "ext": 651.6,
+   "mfe": 0.28,
+   "mfe_t": "09:50",
+   "mfe_prem": 31.8,
+   "mfe_prem_t": "09:50",
    "filled": false,
    "fill_t": null,
    "res": null,
    "cal_iv": 0.5082529861450196,
    "cal_premium": 6.42,
    "cal_version": "ivcal-2026-12-04",
-   "trail_px": 647.83
+   "trail_px": 649.65
   },
   "trades": [
    {
@@ -13363,7 +13363,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-08T09:45:16-05:00",
+ "last_poll": "2026-12-08T09:50:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -14048,7 +14048,7 @@
   },
   "live": {
    "d": "2026-12-08",
-   "at": "09:45",
+   "at": "09:50",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
