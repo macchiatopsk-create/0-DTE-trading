@@ -1646,14 +1646,14 @@
    "pm_pos": 0.387
   },
   "2026-12-09": {
-   "status": "WAIT · 3층 통과 (VIX 90% · PM 0.54) · VWAP -1σ 터치 대기 (현재 +1.58σ)",
+   "status": "WAIT · 3층 통과 (VIX 90% · PM 0.54) · VWAP -1σ 터치 대기 (현재 +1.61σ)",
    "score": 2,
-   "rsi": 81.2,
+   "rsi": 85.4,
    "direction": 0,
    "gap": -0.47,
-   "px": 653.23,
-   "vwap": 650.92,
-   "at": "10:00",
+   "px": 653.77,
+   "vwap": 651.16,
+   "at": "10:05",
    "vix_pct": 90.4,
    "vix_state": "LIVE",
    "pm_pos": 0.54
@@ -1681,14 +1681,14 @@
   "sgn": -1,
   "prev_close": 649.66,
   "open": 646.61,
-  "entry": 653.23,
+  "entry": 653.77,
   "target": 649.66,
-  "room": 0.547,
-  "cover": 2.17,
-  "r50": 650.29,
-  "cur": 653.23,
+  "room": 0.629,
+  "cover": 2.35,
+  "r50": 650.58,
+  "cur": 653.77,
   "filled": true,
-  "trail": 652.99,
+  "trail": 653.58,
   "tfs": {
    "5m": {
     "cover": 1.7,
@@ -1711,12 +1711,12 @@
     "vw_room": null
    },
    "1h": {
-    "cover": 2.17,
-    "entry": 653.23,
+    "cover": 2.35,
+    "entry": 653.77,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.547,
+    "room": 0.629,
     "vw_entry": null,
     "vw_room": null
    }
@@ -1724,9 +1724,9 @@
   "band_px": null,
   "band_t": null,
   "band_room": null,
-  "mfe": 1.138,
-  "mfe_t": "09:55",
-  "mfe_px": 653.97
+  "mfe": 1.229,
+  "mfe_t": "10:00",
+  "mfe_px": 654.56
  },
  "macro": {
   "date": "2026-12-09",
@@ -13469,7 +13469,7 @@
   "v": 0.4525,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-09T10:00:16-05:00",
+ "last_poll": "2026-12-09T10:05:17-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -14180,7 +14180,7 @@
   },
   "live": {
    "d": "2026-12-09",
-   "at": "10:00",
+   "at": "10:05",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -14198,13 +14198,10 @@
      "tk": "SPY",
      "ok": false,
      "wait": false,
-     "why": "09:45 전에 이미 메움",
-     "gap": -0.295,
-     "cover": 1.8,
-     "rv": 0.266,
-     "entry": 726.08,
-     "target": 724.36,
-     "side": "call"
+     "why": "갭 -0.15% — 0.2~1.5% 밖",
+     "gap": -0.153,
+     "cover": null,
+     "rv": null
     }
    }
   },
