@@ -1116,6 +1116,42 @@
    "real_iv": 0.2777,
    "model_iv": 0.2329,
    "ratio": 1.192
+  },
+  {
+   "d": "2026-12-15",
+   "tk": "QQQ",
+   "kind": "atm",
+   "K": 638.0,
+   "real_iv": 0.4242,
+   "model_iv": 0.273,
+   "ratio": 1.554
+  },
+  {
+   "d": "2026-12-15",
+   "tk": "QQQ",
+   "kind": "itm",
+   "K": 643.0,
+   "real_iv": 0.4005,
+   "model_iv": 0.273,
+   "ratio": 1.467
+  },
+  {
+   "d": "2026-12-15",
+   "tk": "SPY",
+   "kind": "atm",
+   "K": 701.0,
+   "real_iv": 0.3135,
+   "model_iv": 0.2374,
+   "ratio": 1.321
+  },
+  {
+   "d": "2026-12-15",
+   "tk": "SPY",
+   "kind": "itm",
+   "K": 706.0,
+   "real_iv": 0.2983,
+   "model_iv": 0.2374,
+   "ratio": 1.256
   }
  ],
  "trades": [
@@ -1408,6 +1444,46 @@
    "real_pnl": 21.1,
    "model_pnl": 32.7,
    "gap": -11.6
+  },
+  {
+   "d": "2026-12-15",
+   "track": "3층",
+   "tk": "QQQ",
+   "side": "call",
+   "K": 629.0,
+   "real_pnl": -27.2,
+   "model_pnl": -38.9,
+   "gap": 11.7
+  },
+  {
+   "d": "2026-12-15",
+   "track": "모멘텀",
+   "tk": "QQQ",
+   "side": "call",
+   "K": 632.0,
+   "real_pnl": -26.1,
+   "model_pnl": -33.9,
+   "gap": 7.8
+  },
+  {
+   "d": "2026-12-15",
+   "track": "이전갭필 1h|now",
+   "tk": "QQQ",
+   "side": "put",
+   "K": 638.0,
+   "real_pnl": -1.0,
+   "model_pnl": 4.0,
+   "gap": -5.0
+  },
+  {
+   "d": "2026-12-15",
+   "track": "이전갭필 1h|vwap",
+   "tk": "QQQ",
+   "side": "put",
+   "K": 638.0,
+   "real_pnl": -1.0,
+   "model_pnl": 4.0,
+   "gap": -5.0
   }
  ]
 }
