@@ -1798,7 +1798,7 @@
   "asof": "2026-12-14"
  },
  "pm": {
-  "pos": 0.701,
+  "pos": 0.707,
   "pm_hi": 640.03,
   "pm_lo": 631.33,
   "ok": true
@@ -1808,39 +1808,39 @@
   "orh": 639.23,
   "orl": 636.15,
   "state": "ACTIVE",
-  "gap": 0.897,
+  "gap": 0.905,
   "dir": "숏",
   "sgn": 1,
   "prev_close": 631.76,
-  "open": 637.43,
+  "open": 637.48,
   "entry": 632.99,
   "target": 631.76,
   "room": 0.195,
   "cover": 0.78,
-  "r50": 633.55,
-  "cur": 630.88,
+  "r50": 633.58,
+  "cur": 630.36,
   "filled": true,
   "trail": 630.62,
   "tfs": {
    "5m": {
-    "cover": 0.14,
+    "cover": 0.15,
     "entry": 636.63,
     "ready": true,
     "ok": false,
     "over": false,
     "room": 0.765,
-    "vw_entry": 637.39,
-    "vw_room": 0.883
+    "vw_entry": 637.46,
+    "vw_room": 0.894
    },
    "15m": {
-    "cover": -0.05,
+    "cover": -0.04,
     "entry": 637.72,
     "ready": true,
     "ok": false,
     "over": false,
     "room": 0.935,
-    "vw_entry": 637.39,
-    "vw_room": 0.883
+    "vw_entry": 637.45,
+    "vw_room": 0.893
    },
    "1h": {
     "cover": 0.78,
@@ -1849,14 +1849,14 @@
     "ok": true,
     "over": false,
     "room": 0.195,
-    "vw_entry": 633.25,
-    "vw_room": 0.235
+    "vw_entry": 633.64,
+    "vw_room": 0.297
    }
   },
-  "band_px": 637.71,
+  "band_px": 637.72,
   "band_t": "09:35",
-  "band_room": 0.933,
-  "mfe": 1.216,
+  "band_room": 0.935,
+  "mfe": 1.224,
   "mfe_t": "13:55",
   "mfe_px": 629.68
  },
@@ -10690,7 +10690,7 @@
   "d": "2026-12-15",
   "vchg": -3.54,
   "state": "GO",
-  "why": "확인 (갭 +0.90% · VIX -3.5%)"
+  "why": "확인 (갭 +0.91% · VIX -3.5%)"
  },
  "comb": {
   "books": {
@@ -14004,7 +14004,7 @@
   "v": 0.3027,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-15T14:00:16-05:00",
+ "last_poll": "2026-12-15T14:05:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -14823,15 +14823,15 @@
   },
   "live": {
    "d": "2026-12-15",
-   "at": "14:00",
+   "at": "14:05",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
      "ok": false,
      "wait": false,
-     "why": "커버 -0.05 — 0.40 미만",
-     "gap": 0.891,
-     "cover": -0.05,
+     "why": "커버 -0.04 — 0.40 미만",
+     "gap": 0.899,
+     "cover": -0.04,
      "rv": 0.322,
      "entry": 637.72,
      "target": 631.8,
@@ -14841,9 +14841,9 @@
      "tk": "SPY",
      "ok": false,
      "wait": false,
-     "why": "커버 0.14 — 0.40 미만",
-     "gap": 0.533,
-     "cover": 0.14,
+     "why": "커버 0.18 — 0.40 미만",
+     "gap": 0.559,
+     "cover": 0.18,
      "rv": 0.224,
      "entry": 700.63,
      "target": 697.43,
