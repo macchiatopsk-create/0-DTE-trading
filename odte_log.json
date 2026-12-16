@@ -1843,8 +1843,8 @@
   },
   "2026-12-16": {
    "status": "WAIT_OPEN",
-   "bars": 2,
-   "at": "09:35"
+   "bars": 3,
+   "at": "09:40"
   }
  },
  "vix": {
@@ -1869,49 +1869,49 @@
   "sgn": 1,
   "prev_close": 626.34,
   "open": 635.41,
-  "entry": 635.32,
+  "entry": 634.99,
   "target": 626.34,
-  "room": 1.413,
-  "cover": 0.01,
+  "room": 1.362,
+  "cover": 0.05,
   "r50": 634.73,
-  "cur": 635.32,
+  "cur": 634.99,
   "filled": false,
   "trail": null,
   "tfs": {
    "5m": {
-    "cover": 0.01,
-    "entry": 635.32,
+    "cover": -0.02,
+    "entry": 635.58,
     "ready": true,
     "ok": false,
     "over": false,
-    "room": 1.413,
-    "vw_entry": null,
-    "vw_room": null
+    "room": 1.453,
+    "vw_entry": 635.37,
+    "vw_room": 1.421
    },
    "15m": {
-    "cover": 0.01,
-    "entry": 635.32,
+    "cover": 0.05,
+    "entry": 634.99,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 1.413,
+    "room": 1.362,
     "vw_entry": null,
     "vw_room": null
    },
    "1h": {
-    "cover": 0.01,
-    "entry": 635.32,
+    "cover": 0.05,
+    "entry": 634.99,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 1.413,
+    "room": 1.362,
     "vw_entry": null,
     "vw_room": null
    }
   },
-  "band_px": null,
-  "band_t": null,
-  "band_room": null,
+  "band_px": 635.43,
+  "band_t": "09:35",
+  "band_room": 1.431,
   "mfe": 0.214,
   "mfe_t": "09:30",
   "mfe_px": 634.05
@@ -14123,7 +14123,7 @@
   "v": 0.3027,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-16T09:35:16-05:00",
+ "last_poll": "2026-12-16T09:40:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -14942,7 +14942,7 @@
   },
   "live": {
    "d": "2026-12-16",
-   "at": "09:35",
+   "at": "09:40",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -14950,9 +14950,9 @@
      "wait": true,
      "why": "09:45 판정 대기",
      "gap": 1.417,
-     "cover": 0.01,
-     "rv": 0.682,
-     "entry": 635.32,
+     "cover": 0.05,
+     "rv": 0.656,
+     "entry": 634.99,
      "target": 626.53,
      "side": "put"
     },
@@ -14963,8 +14963,8 @@
      "why": "09:45 판정 대기",
      "gap": 0.484,
      "cover": 0.02,
-     "rv": 0.244,
-     "entry": 691.85,
+     "rv": 0.243,
+     "entry": 691.84,
      "target": 688.57,
      "side": "put"
     }
