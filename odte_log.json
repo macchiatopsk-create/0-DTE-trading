@@ -1,44 +1,5 @@
 {
- "open": {
-  "date": "2026-12-16",
-  "side": "call",
-  "mfe": 0.608,
-  "mfe_t": "10:10",
-  "contracts": {
-   "30": 1,
-   "40": 2,
-   "50": 3,
-   "60": 3,
-   "70": 4
-  },
-  "mfe_prem": 65.3,
-  "mfe_prem_t": "10:10",
-  "strike": 627.0,
-  "premium": 5.31,
-  "premium_q": 7.67,
-  "basis": "rt",
-  "iv": 0.3953,
-  "symbol": "QQQ261216C00627000",
-  "spot_rt": 631.84,
-  "entry_time": "10:00",
-  "entry_px": 631.84,
-  "score": 1,
-  "gap": 1.45,
-  "rsi": 52.1,
-  "stop_px": 630.3,
-  "version": "itm-2.0",
-  "vix_pct": 88.4,
-  "vix_state": "LIVE",
-  "pm_pos": 0.9,
-  "iv_m": 0.3055,
-  "cal_iv": 0.5543340017318726,
-  "cal_premium": 6.57,
-  "cal_version": "ivcal-2026-12-04",
-  "tp1_prem": 8.78,
-  "tp1_prem_q": 5.53,
-  "tp1_time": "10:10",
-  "cal_tp1_prem": 9.5
- },
+ "open": null,
  "trades": [
   {
    "date": "2026-08-12",
@@ -1093,6 +1054,58 @@
    "model_pnl_pct": -38.9,
    "model_per_contract": -197.0,
    "price_src": "실가(로빈후드)"
+  },
+  {
+   "date": "2026-12-16",
+   "side": "call",
+   "mfe": 0.608,
+   "mfe_t": "10:10",
+   "contracts": {
+    "30": 1,
+    "40": 2,
+    "50": 3,
+    "60": 3,
+    "70": 4
+   },
+   "mfe_prem": 65.3,
+   "mfe_prem_t": "10:10",
+   "strike": 627.0,
+   "premium": 5.31,
+   "premium_q": 7.67,
+   "basis": "rt",
+   "iv": 0.3953,
+   "symbol": "QQQ261216C00627000",
+   "spot_rt": 631.84,
+   "entry_time": "10:00",
+   "entry_px": 631.84,
+   "score": 1,
+   "gap": 1.45,
+   "rsi": 52.1,
+   "stop_px": 630.3,
+   "version": "itm-2.0",
+   "vix_pct": 88.4,
+   "vix_state": "LIVE",
+   "pm_pos": 0.9,
+   "iv_m": 0.3055,
+   "cal_iv": 0.5543340017318726,
+   "cal_premium": 6.57,
+   "cal_version": "ivcal-2026-12-04",
+   "tp1_prem": 8.78,
+   "tp1_prem_q": 5.53,
+   "tp1_time": "10:10",
+   "cal_tp1_prem": 9.5,
+   "exit_time": "11:05",
+   "exit_px": 629.42,
+   "exit_premium": 3.28,
+   "eff_exit": 5.92,
+   "pnl_pct": 11.4,
+   "pnl_usd": 61.0,
+   "reason": "STOP_AFTER_TP1",
+   "exit_premium_q": 6.27,
+   "pnl_q": -18.3,
+   "cal_exit_premium": 6.93,
+   "cal_pnl_pct": 5.5,
+   "cal_per_contract": 36.0
   }
  ],
  "days": {
@@ -1920,8 +1933,8 @@
   "target": 626.34,
   "room": 1.117,
   "cover": 0.22,
-  "r50": 633.01,
-  "cur": 632.1,
+  "r50": 632.35,
+  "cur": 629.42,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -1952,16 +1965,16 @@
     "ok": false,
     "over": false,
     "room": 1.117,
-    "vw_entry": 634.61,
-    "vw_room": 1.303
+    "vw_entry": 634.31,
+    "vw_room": 1.256
    }
   },
   "band_px": 635.43,
   "band_t": "09:35",
   "band_room": 1.431,
-  "mfe": 0.754,
-  "mfe_t": "09:55",
-  "mfe_px": 630.62
+  "mfe": 0.963,
+  "mfe_t": "11:00",
+  "mfe_px": 629.29
  },
  "macro": {
   "date": "2026-12-16",
@@ -13189,7 +13202,7 @@
  },
  "l3_books": {
   "30": {
-   "cap": 3341.45,
+   "cap": 3402.45,
    "trades": [
     {
      "d": "2026-08-18",
@@ -13348,11 +13361,18 @@
      "usd": -169.46,
      "pct": -27.2,
      "res": "STOP(당일저점)"
+    },
+    {
+     "d": "2026-12-16",
+     "nc": 1,
+     "usd": 61.0,
+     "pct": 11.4,
+     "res": "STOP_AFTER_TP1"
     }
    ]
   },
   "40": {
-   "cap": 3360.31,
+   "cap": 3482.31,
    "trades": [
     {
      "d": "2026-08-18",
@@ -13511,11 +13531,18 @@
      "usd": -338.92,
      "pct": -27.2,
      "res": "STOP(당일저점)"
+    },
+    {
+     "d": "2026-12-16",
+     "nc": 2,
+     "usd": 122.0,
+     "pct": 11.4,
+     "res": "STOP_AFTER_TP1"
     }
    ]
   },
   "50": {
-   "cap": 3359.41,
+   "cap": 3542.41,
    "trades": [
     {
      "d": "2026-08-18",
@@ -13674,11 +13701,18 @@
      "usd": -508.38,
      "pct": -27.2,
      "res": "STOP(당일저점)"
+    },
+    {
+     "d": "2026-12-16",
+     "nc": 3,
+     "usd": 183.0,
+     "pct": 11.4,
+     "res": "STOP_AFTER_TP1"
     }
    ]
   },
   "60": {
-   "cap": 3456.86,
+   "cap": 3639.86,
    "trades": [
     {
      "d": "2026-08-18",
@@ -13837,11 +13871,18 @@
      "usd": -508.38,
      "pct": -27.2,
      "res": "STOP(당일저점)"
+    },
+    {
+     "d": "2026-12-16",
+     "nc": 3,
+     "usd": 183.0,
+     "pct": 11.4,
+     "res": "STOP_AFTER_TP1"
     }
    ]
   },
   "70": {
-   "cap": 3162.89,
+   "cap": 3406.89,
    "trades": [
     {
      "d": "2026-08-18",
@@ -14000,6 +14041,13 @@
      "usd": -677.84,
      "pct": -27.2,
      "res": "STOP(당일저점)"
+    },
+    {
+     "d": "2026-12-16",
+     "nc": 4,
+     "usd": 244.0,
+     "pct": 11.4,
+     "res": "STOP_AFTER_TP1"
     }
    ]
   }
@@ -14262,7 +14310,7 @@
   "v": 0.3055,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-16T11:00:16-05:00",
+ "last_poll": "2026-12-16T11:05:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [],
@@ -15110,7 +15158,7 @@
   },
   "live": {
    "d": "2026-12-16",
-   "at": "11:00",
+   "at": "11:05",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
