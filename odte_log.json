@@ -1927,8 +1927,8 @@
   },
   "2026-12-18": {
    "status": "WAIT_OPEN",
-   "bars": 4,
-   "at": "09:45"
+   "bars": 5,
+   "at": "09:50"
   }
  },
  "vix": {
@@ -1953,14 +1953,14 @@
   "sgn": -1,
   "prev_close": 667.55,
   "open": 664.88,
-  "entry": 667.26,
+  "entry": 668.18,
   "target": 667.55,
-  "room": 0.044,
-  "cover": 0.89,
-  "r50": 666.37,
-  "cur": 667.26,
-  "filled": false,
-  "trail": null,
+  "room": 0.094,
+  "cover": 1.23,
+  "r50": 666.68,
+  "cur": 668.18,
+  "filled": true,
+  "trail": 667.49,
   "tfs": {
    "5m": {
     "cover": 0.38,
@@ -1983,12 +1983,12 @@
     "vw_room": null
    },
    "1h": {
-    "cover": 0.89,
-    "entry": 667.26,
+    "cover": 1.23,
+    "entry": 668.18,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.044,
+    "room": 0.094,
     "vw_entry": null,
     "vw_room": null
    }
@@ -1996,9 +1996,9 @@
   "band_px": null,
   "band_t": null,
   "band_room": null,
-  "mfe": 0.448,
-  "mfe_t": "09:40",
-  "mfe_px": 667.86
+  "mfe": 0.543,
+  "mfe_t": "09:45",
+  "mfe_px": 668.49
  },
  "macro": {
   "date": "2026-12-18",
@@ -14353,11 +14353,11 @@
   "2026-12-18": "09:30"
  },
  "iv_base": {
-  "d": "2026-12-17",
-  "v": 0.2915,
+  "d": "2026-12-18",
+  "v": 0.2709,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-18T09:45:16-05:00",
+ "last_poll": "2026-12-18T09:50:16-05:00",
  "gap_v2": {
   "open": {
    "date": "2026-12-18",
@@ -14390,14 +14390,17 @@
    "exit_rule": "전일 종가 지정가",
    "filled": false,
    "fill_t": null,
-   "mfe": 0.0,
-   "mfe_t": null,
-   "mfe_prem": -99.0,
-   "mfe_prem_t": null,
+   "mfe": 0.093,
+   "mfe_t": "09:50",
+   "mfe_prem": 13.5,
+   "mfe_prem_t": "09:50",
    "res": null,
    "cal_iv": 0.31785000801086427,
    "cal_premium": 6.48,
-   "cal_version": "ivcal-2026-12-04"
+   "cal_version": "ivcal-2026-12-04",
+   "now_prem": 6.9,
+   "now_spot": 718.8,
+   "now_t": "09:50"
   },
   "trades": [],
   "books": {
@@ -15328,7 +15331,7 @@
   },
   "live": {
    "d": "2026-12-18",
-   "at": "09:45",
+   "at": "09:50",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -15347,8 +15350,8 @@
      "ok": true,
      "wait": false,
      "why": "조건 충족",
-     "gap": -0.303,
-     "cover": 0.54,
+     "gap": -0.302,
+     "cover": 0.53,
      "rv": 0.07,
      "entry": 718.13,
      "target": 719.14,
