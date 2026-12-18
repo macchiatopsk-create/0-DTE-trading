@@ -14399,7 +14399,7 @@
     "found_at": "09:45",
     "opt_side": "call",
     "strike": 712.0,
-    "premium": 6.08,
+    "premium": 6.63,
     "premium_q": 5.96,
     "basis": "rt",
     "spot_rt": 717.93,
@@ -14429,13 +14429,18 @@
     "now_t": "09:55",
     "exit": 719.14,
     "exit_at": "09:55",
-    "exit_premium": 7.09,
-    "pnl_pct": 16.6,
-    "per_contract": 101.0,
+    "exit_premium": 7.11,
+    "pnl_pct": 5.0,
+    "per_contract": 33.15,
     "ux": 0.141,
     "cal_exit_premium": 7.35,
     "cal_pnl_pct": 13.5,
-    "cal_per_contract": 87.0
+    "cal_per_contract": 87.0,
+    "model_premium": 6.08,
+    "model_exit_premium": 7.09,
+    "model_pnl_pct": 16.6,
+    "model_per_contract": 101.0,
+    "price_src": "실가(로빈후드)"
    }
   ],
   "books": {
@@ -14464,61 +14469,61 @@
     ]
    },
    "30": {
-    "cap": 3101.0,
+    "cap": 3033.15,
     "trades": [
      {
       "d": "2026-12-18",
       "nc": 1,
-      "usd": 101.0,
-      "pct": 16.6,
+      "usd": 33.15,
+      "pct": 5.0,
       "res": "LIMIT"
      }
     ]
    },
    "40": {
-    "cap": 3101.0,
+    "cap": 3033.15,
     "trades": [
      {
       "d": "2026-12-18",
       "nc": 1,
-      "usd": 101.0,
-      "pct": 16.6,
+      "usd": 33.15,
+      "pct": 5.0,
       "res": "LIMIT"
      }
     ]
    },
    "50": {
-    "cap": 3202.0,
+    "cap": 3066.3,
     "trades": [
      {
       "d": "2026-12-18",
       "nc": 2,
-      "usd": 202.0,
-      "pct": 16.6,
+      "usd": 66.3,
+      "pct": 5.0,
       "res": "LIMIT"
      }
     ]
    },
    "60": {
-    "cap": 3202.0,
+    "cap": 3066.3,
     "trades": [
      {
       "d": "2026-12-18",
       "nc": 2,
-      "usd": 202.0,
-      "pct": 16.6,
+      "usd": 66.3,
+      "pct": 5.0,
       "res": "LIMIT"
      }
     ]
    },
    "70": {
-    "cap": 3303.0,
+    "cap": 3099.45,
     "trades": [
      {
       "d": "2026-12-18",
       "nc": 3,
-      "usd": 303.0,
-      "pct": 16.6,
+      "usd": 99.45,
+      "pct": 5.0,
       "res": "LIMIT"
      }
     ]
