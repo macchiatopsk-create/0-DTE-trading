@@ -1927,8 +1927,8 @@
   },
   "2026-12-18": {
    "status": "WAIT_OPEN",
-   "bars": 5,
-   "at": "09:50"
+   "bars": 6,
+   "at": "09:55"
   }
  },
  "vix": {
@@ -1953,14 +1953,14 @@
   "sgn": -1,
   "prev_close": 667.55,
   "open": 664.88,
-  "entry": 668.18,
+  "entry": 666.82,
   "target": 667.55,
-  "room": 0.094,
-  "cover": 1.23,
-  "r50": 666.68,
-  "cur": 668.18,
+  "room": 0.11,
+  "cover": 0.73,
+  "r50": 667.02,
+  "cur": 666.82,
   "filled": true,
-  "trail": 667.49,
+  "trail": 668.15,
   "tfs": {
    "5m": {
     "cover": 0.38,
@@ -1983,12 +1983,12 @@
     "vw_room": null
    },
    "1h": {
-    "cover": 1.23,
-    "entry": 668.18,
+    "cover": 0.73,
+    "entry": 666.82,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.094,
+    "room": 0.11,
     "vw_entry": null,
     "vw_room": null
    }
@@ -1996,9 +1996,9 @@
   "band_px": null,
   "band_t": null,
   "band_room": null,
-  "mfe": 0.543,
-  "mfe_t": "09:45",
-  "mfe_px": 668.49
+  "mfe": 0.642,
+  "mfe_t": "09:50",
+  "mfe_px": 669.15
  },
  "macro": {
   "date": "2026-12-18",
@@ -14357,80 +14357,147 @@
   "v": 0.2709,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-18T09:50:16-05:00",
+ "last_poll": "2026-12-18T09:55:16-05:00",
  "gap_v2": {
-  "open": {
-   "date": "2026-12-18",
-   "tk": "SPY",
-   "dir": "롱",
-   "sgn": -1,
-   "gap": -0.303,
-   "cover": 0.54,
-   "rv": 0.07,
-   "entry": 718.13,
-   "target": 719.14,
-   "at": "09:45",
-   "found_at": "09:45",
-   "opt_side": "call",
-   "strike": 712.0,
-   "premium": 6.08,
-   "premium_q": 5.96,
-   "basis": "rt",
-   "spot_rt": 717.93,
-   "iv_m": 0.2119,
-   "contracts": {
-    "10": 0,
-    "20": 0,
-    "30": 1,
-    "40": 1,
-    "50": 2,
-    "60": 2,
-    "70": 3
-   },
-   "exit_rule": "전일 종가 지정가",
-   "filled": false,
-   "fill_t": null,
-   "mfe": 0.093,
-   "mfe_t": "09:50",
-   "mfe_prem": 13.5,
-   "mfe_prem_t": "09:50",
-   "res": null,
-   "cal_iv": 0.31785000801086427,
-   "cal_premium": 6.48,
-   "cal_version": "ivcal-2026-12-04",
-   "now_prem": 6.9,
-   "now_spot": 718.8,
-   "now_t": "09:50"
-  },
-  "trades": [],
+  "open": null,
+  "trades": [
+   {
+    "date": "2026-12-18",
+    "tk": "SPY",
+    "dir": "롱",
+    "sgn": -1,
+    "gap": -0.303,
+    "cover": 0.54,
+    "rv": 0.07,
+    "entry": 718.13,
+    "target": 719.14,
+    "at": "09:45",
+    "found_at": "09:45",
+    "opt_side": "call",
+    "strike": 712.0,
+    "premium": 6.08,
+    "premium_q": 5.96,
+    "basis": "rt",
+    "spot_rt": 717.93,
+    "iv_m": 0.2119,
+    "contracts": {
+     "10": 0,
+     "20": 0,
+     "30": 1,
+     "40": 1,
+     "50": 2,
+     "60": 2,
+     "70": 3
+    },
+    "exit_rule": "전일 종가 지정가",
+    "filled": true,
+    "fill_t": "09:50",
+    "mfe": 0.093,
+    "mfe_t": "09:50",
+    "mfe_prem": 13.5,
+    "mfe_prem_t": "09:50",
+    "res": "LIMIT",
+    "cal_iv": 0.31785000801086427,
+    "cal_premium": 6.48,
+    "cal_version": "ivcal-2026-12-04",
+    "now_prem": 6.55,
+    "now_spot": 718.44,
+    "now_t": "09:55",
+    "exit": 719.14,
+    "exit_at": "09:55",
+    "exit_premium": 7.09,
+    "pnl_pct": 16.6,
+    "per_contract": 101.0,
+    "ux": 0.141,
+    "cal_exit_premium": 7.35,
+    "cal_pnl_pct": 13.5,
+    "cal_per_contract": 87.0
+   }
+  ],
   "books": {
    "10": {
     "cap": 3000.0,
-    "trades": []
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 0,
+      "usd": 0.0,
+      "pct": 0.0,
+      "res": "SKIP_FUND"
+     }
+    ]
    },
    "20": {
     "cap": 3000.0,
-    "trades": []
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 0,
+      "usd": 0.0,
+      "pct": 0.0,
+      "res": "SKIP_FUND"
+     }
+    ]
    },
    "30": {
-    "cap": 3000.0,
-    "trades": []
+    "cap": 3101.0,
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 1,
+      "usd": 101.0,
+      "pct": 16.6,
+      "res": "LIMIT"
+     }
+    ]
    },
    "40": {
-    "cap": 3000.0,
-    "trades": []
+    "cap": 3101.0,
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 1,
+      "usd": 101.0,
+      "pct": 16.6,
+      "res": "LIMIT"
+     }
+    ]
    },
    "50": {
-    "cap": 3000.0,
-    "trades": []
+    "cap": 3202.0,
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 2,
+      "usd": 202.0,
+      "pct": 16.6,
+      "res": "LIMIT"
+     }
+    ]
    },
    "60": {
-    "cap": 3000.0,
-    "trades": []
+    "cap": 3202.0,
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 2,
+      "usd": 202.0,
+      "pct": 16.6,
+      "res": "LIMIT"
+     }
+    ]
    },
    "70": {
-    "cap": 3000.0,
-    "trades": []
+    "cap": 3303.0,
+    "trades": [
+     {
+      "d": "2026-12-18",
+      "nc": 3,
+      "usd": 303.0,
+      "pct": 16.6,
+      "res": "LIMIT"
+     }
+    ]
    }
   },
   "done": {
@@ -15331,7 +15398,7 @@
   },
   "live": {
    "d": "2026-12-18",
-   "at": "09:50",
+   "at": "09:55",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
