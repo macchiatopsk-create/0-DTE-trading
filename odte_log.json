@@ -1954,12 +1954,12 @@
   "2026-12-22": {
    "status": "NO TRADE · VIX게이트 (백분위 36% < 50)",
    "score": -4,
-   "rsi": 19.6,
+   "rsi": 21.7,
    "direction": -1,
    "gap": -1.15,
-   "px": 666.24,
-   "vwap": 667.87,
-   "at": "10:05",
+   "px": 666.31,
+   "vwap": 667.75,
+   "at": "10:10",
    "vix_pct": 35.9,
    "vix_state": "DEAD",
    "pm_pos": 0.625
@@ -1987,12 +1987,12 @@
   "sgn": -1,
   "prev_close": 678.0,
   "open": 670.19,
-  "entry": 666.24,
+  "entry": 666.31,
   "target": 678.0,
-  "room": 1.765,
-  "cover": -0.51,
+  "room": 1.754,
+  "cover": -0.5,
   "r50": 670.23,
-  "cur": 666.24,
+  "cur": 666.31,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -2017,14 +2017,14 @@
     "vw_room": 1.426
    },
    "1h": {
-    "cover": -0.51,
-    "entry": 666.24,
+    "cover": -0.5,
+    "entry": 666.31,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 1.765,
-    "vw_entry": 667.87,
-    "vw_room": 1.517
+    "room": 1.754,
+    "vw_entry": 667.75,
+    "vw_room": 1.535
    }
   },
   "band_px": 668.47,
@@ -8145,7 +8145,7 @@
    "prem_src": "실시간(모델가)",
    "iv_m": 0.2013,
    "or_stop": 670.27,
-   "ext": 666.0,
+   "ext": 665.830078125,
    "mfe": 0.26,
    "mfe_t": "10:05",
    "mfe_prem": 31.9,
@@ -8156,7 +8156,7 @@
    "cal_iv": 0.39725,
    "cal_premium": 6.01,
    "cal_version": "ivcal-2026-12-04",
-   "trail_px": 668.0
+   "trail_px": 667.83
   },
   "trades": [
    {
@@ -14502,7 +14502,7 @@
   "v": 0.2359,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-22T10:05:16-05:00",
+ "last_poll": "2026-12-22T10:10:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [
@@ -15606,7 +15606,7 @@
   },
   "live": {
    "d": "2026-12-22",
-   "at": "10:05",
+   "at": "10:10",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
@@ -15624,9 +15624,9 @@
      "tk": "SPY",
      "ok": false,
      "wait": false,
-     "why": "커버 -0.37 — 0.40 미만",
-     "gap": -0.355,
-     "cover": -0.37,
+     "why": "커버 -0.38 — 0.40 미만",
+     "gap": -0.353,
+     "cover": -0.38,
      "rv": 0.701,
      "entry": 727.91,
      "target": 731.48,
