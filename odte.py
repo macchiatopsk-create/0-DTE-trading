@@ -173,7 +173,7 @@ def new_rules(d):
 
 def model_version(d):
     """그날 규칙의 버전 이름 — 지난 날을 나중에 재구성해도 옛 이름이 붙는다."""
-    return "itm-2.1" if new_rules(d) else VERSION
+    return "itm-2.2" if rules2(d) else ("itm-2.1" if new_rules(d) else VERSION)
 
 
 def itm_frac(d):
@@ -190,6 +190,37 @@ def gap_floor(d):
 
 def v2_tickers(d):
     return ("QQQ",) if new_rules(d) else V2_TICKERS
+
+
+# ── 2차 개정 (2026-12-23 형님 결정, 12/24 거래일부터) — 근거: docs/결정-2026-12-23.md ──
+#  - 모멘텀: 당일 갭이 20일 평균선 추세와 같은 방향인 날만 (3층은 반대로 추세를 거스른 날만)
+#  - 갭필 미필 정리·3층 시간 정리 11:30 → 12:30 (신규 진입 마감은 11:30 그대로)
+#  - 야후에 전 거래일 VIX 종가가 빠져 있으면 Cboe 공식 종가로 채운다
+RULES2_FROM = dt.date(2026, 12, 24)
+RULES2_TAG = "2026-12-24"
+TIMECUT_NEW = dt.time(12, 30)
+
+
+def rules2(d):
+    if isinstance(d, str):
+        d = dt.date.fromisoformat(d)
+    elif hasattr(d, "hour") and hasattr(d, "date"):
+        d = d.date()
+    return d >= RULES2_FROM
+
+
+def rules_tag(d):
+    return RULES2_TAG if rules2(d) else (RULES_TAG if new_rules(d) else None)
+
+
+def gap_timecut(d):
+    """갭필 미필 정리 시각."""
+    return TIMECUT_NEW if rules2(d) else GAP_TIMECUT
+
+
+def l3_timecut(d):
+    """3층 보유 포지션의 시간 정리 시각. 신규 진입 마감은 CUTOFF(11:30)."""
+    return TIMECUT_NEW if rules2(d) else CUTOFF
 
 
 def trend_check(open_px, closes):
@@ -341,6 +372,67 @@ def _grab_close(tk, tries=4):
     return None
 
 
+def prev_session(d):
+    """d 직전 거래일. 달력 조회 실패 시 평일 기준."""
+    try:
+        import pandas_market_calendars as mcal
+        days = mcal.get_calendar("XNYS").valid_days(str(d - dt.timedelta(days=12)), str(d - dt.timedelta(days=1)))
+        if len(days):
+            return days[-1].date()
+    except Exception:
+        pass
+    p = d - dt.timedelta(days=1)
+    while p.weekday() >= 5:
+        p -= dt.timedelta(days=1)
+    return p
+
+
+_CBOE_CACHE = {}
+
+
+def cboe_close(tk):
+    """Cboe 공식 일봉 종가 {날짜: 종가}. 실패하면 {}."""
+    name = tk.lstrip("^")
+    if name in _CBOE_CACHE:
+        return _CBOE_CACHE[name]
+    try:
+        import urllib.request
+        u = f"https://cdn.cboe.com/api/global/us_indices/daily_prices/{name}_History.csv"
+        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+        out = {}
+        for ln in urllib.request.urlopen(req, timeout=12).read().decode("utf-8").splitlines()[1:]:
+            c = ln.strip().split(",")
+            try:
+                v = float(c[-1])
+                if math.isfinite(v) and v > 0:
+                    out[dt.datetime.strptime(c[0], "%m/%d/%Y").date()] = v
+            except (ValueError, IndexError):
+                continue
+        if out:
+            _CBOE_CACHE[name] = out
+        return out
+    except Exception as e:
+        print(f"  Cboe {name} 조회 실패: {type(e).__name__}: {e}")
+        return {}
+
+
+def fill_prev_close(s, tk, day):
+    """야후 종가 시리즈(s)에 day 직전 거래일이 없으면 Cboe 공식 종가로 채운다. 못 채우면 None.
+    (2026-12-23: 야후 ^VIX·^VIX9D·^VIX3M에 12/22가 통째로 없어 12/21 값으로 판정한 일)"""
+    p = prev_session(day)
+    if any(x.date() == p for x in s.index[-10:]):
+        return s
+    v = cboe_close(tk).get(p)
+    if v is None:
+        print(f"  {tk} {p} 종가 없음 (야후·Cboe 모두) — 판정 불가")
+        return None
+    ts = pd.Timestamp(p)
+    if getattr(s.index, "tz", None) is not None:
+        ts = ts.tz_localize(s.index.tz)
+    print(f"  {tk} {p} 종가를 Cboe 값 {v}로 채움 (야후 누락)")
+    return pd.concat([s, pd.Series([v], index=pd.DatetimeIndex([ts]))]).sort_index()
+
+
 def vix_gate():
     """전날 종가 기준 VIX 기간구조 백분위. 실패하면 ERR (게이트 미적용)."""
     try:
@@ -349,6 +441,11 @@ def vix_gate():
         if a is None or b is None:
             return dict(state="ERR", msg=f"수집실패 9D={a is not None} 3M={b is not None}",
                         pct=0.0, ratio=0.0, asof="-")
+        _today = dt.datetime.now(NY).date()
+        if rules2(_today):
+            a, b = fill_prev_close(a, "^VIX9D", _today), fill_prev_close(b, "^VIX3M", _today)
+            if a is None or b is None:
+                return dict(state="ERR", msg="전 거래일 종가 없음", pct=0.0, ratio=0.0, asof="-")
         if len(a) < VIX_LOOKBACK + 5 or len(b) < VIX_LOOKBACK + 5:
             return dict(state="ERR", msg=f"표본부족 VIX9D={len(a)} VIX3M={len(b)}",
                         pct=0.0, ratio=0.0, asof="-")
@@ -356,7 +453,6 @@ def vix_gate():
             try: x.index = x.index.tz_localize(None)
             except (TypeError, AttributeError): pass
         ts = (a / b.reindex(a.index).ffill()).dropna()
-        _today = dt.datetime.now(NY).date()
         ts = ts[[x.date() < _today for x in ts.index]]        # 스펙: 전일 종가 (장중에는 오늘 행이 실시간 값으로 붙는다)
         w = ts.tail(VIX_LOOKBACK).values
         cur = float(w[-1])
@@ -410,7 +506,12 @@ def vix_open_chg(shadow_day=None):
             op = float(h["Open"].iloc[-1])
         if op is None or not len(prev):
             return None                # 오늘 VIX 시가 미도착 — 다음 실행에서 재시도
-        pc = float(prev["Close"].iloc[-1])
+        pcs = prev["Close"]
+        if rules2(today_):
+            pcs = fill_prev_close(pcs, "^VIX", today_)
+            if pcs is None:
+                return None            # 전 거래일 종가를 모르면 변화율도 모른다 — 다음 실행에서 재시도
+        pc = float(pcs.iloc[-1])
         VIX_OPEN_LAST = op
         return round((op / pc - 1) * 100, 2)
     except Exception as e:
@@ -801,8 +902,8 @@ def _replay_poll(log, kind, tr, pos, g, d, T, cur, iv):
             reason = "STOP(당일저점)" if not pos.get("tp1_prem") else "STOP_AFTER_TP1"
         elif pos.get("tp1_prem") and s_ > 1e-9 and px >= w + s_:
             reason = "RUNNER(+1σ)"
-        elif T.time() >= CUTOFF:
-            reason = f"CUTOFF({CUTOFF.strftime('%H:%M')})"
+        elif T.time() >= l3_timecut(pos["date"]):
+            reason = f"CUTOFF({l3_timecut(pos['date']).strftime('%H:%M')})"
         if not reason:
             return False
         reason += CATCH_TAG
@@ -859,7 +960,7 @@ def _replay_poll(log, kind, tr, pos, g, d, T, cur, iv):
             pos["filled"], pos["fill_t"] = True, _gft
         if kind == "gap_take" and pos["filled"]:
             res = "TAKE"
-        elif not pos["filled"] and T.time() >= GAP_TIMECUT:
+        elif not pos["filled"] and T.time() >= gap_timecut(pos["date"]):
             res = "TIMECUT"
         elif pos["filled"] and _gtrail and ((cur >= _gtrail) if sgn > 0 else (cur <= _gtrail)):
             res = "TRAIL"
@@ -1034,7 +1135,7 @@ def manage_extra(log, df, now, base_iv, gsig, nstr, df1m=None, only=None):
             res = "TAKE"
         elif xem == "1m" and pos["filled"] and gtrail and ((cur >= gtrail) if sgn > 0 else (cur <= gtrail)):
             res = "TRAIL(1분)"
-        elif not pos["filled"] and now.time() >= GAP_TIMECUT:
+        elif not pos["filled"] and now.time() >= gap_timecut(pos["date"]):
             res = "TIMECUT"
         elif now.time() >= cut_time(now):
             res = "CUT"
@@ -1167,7 +1268,7 @@ def v2_settle(tr, pos, res, px, when, iv, catchup=False):
     tr["trades"].append(rec)
     tr["open"] = None
     print(f"  [갭v2/{pos['tk']}] 청산 {rec['res']} {pct:+.1f}% 기초 {ux:+.3f}%")
-    ko = {"TAKE": "메움 즉시 청산", "LIMIT": "전일 종가 지정가", "TIMECUT": "11:30 미필 정리",
+    ko = {"TAKE": "메움 즉시 청산", "LIMIT": "전일 종가 지정가", "TIMECUT": f"{gap_timecut(pos['date']):%H:%M} 미필 정리",
           "CUT": "14:00 마감", "EOD": "장 마감"}.get(res, res)
     usd = " · ".join(f"{k}% {'+' if per * nc >= 0 else '-'}${abs(per * nc):,.0f}"
                      for k, nc in sorted(pos["contracts"].items(), key=lambda x: int(x[0])) if nc)
@@ -1183,7 +1284,7 @@ def v2_decide(pos, filled, cur, t):
         if pos["opt_side"] == "put":
             return "TAKE", cur
         return "LIMIT", pos["target"]
-    if t >= GAP_TIMECUT:
+    if t >= gap_timecut(pos["date"]):
         return "TIMECUT", cur
     d = dt.date.fromisoformat(pos["date"])
     if t >= cut_time(d):
@@ -1238,7 +1339,7 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
                                       premium=prem, premium_q=(opt or {}).get("premium"), basis="rt",
                                       spot_rt=g["cur"], iv_m=iv, contracts=ent,
                                       exit_rule=("메우면 바로 청산" if side == "put" else "전일 종가 지정가"),
-                                      rules=(RULES_TAG if new_rules(dstr) else None),
+                                      rules=rules_tag(dstr),
                                       filled=False, fill_t=None, mfe=0.0, mfe_t=None,
                                       mfe_prem=-99.0, mfe_prem_t=None, res=None)
                     with shadow_guard("_record_shadow_entry"):
@@ -1248,7 +1349,7 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
                     _ct = " · ".join(f"{k}% {v}" for k, v in sorted(ent.items(), key=lambda x: int(x[0])) if v)
                     notify(f"갭필 진입 {pick} {strike:.0f}{'P' if side == 'put' else 'C'} @${prem:.2f}",
                            f"갭 {g['gap']:+.2f}% · 커버 {c['cover']:.2f} · 목표 {c['target']}\n"
-                           f"{tr['open']['exit_rule']} · 못 메우면 11:30 정리"
+                           f"{tr['open']['exit_rule']} · 못 메우면 {gap_timecut(dstr):%H:%M} 정리"
                            + (f"\n계약 {_ct}" if _ct else ""), ["rocket"], 5)
                 else:
                     day["why"] = "옵션가 계산 실패"
@@ -1514,7 +1615,7 @@ def l1_today(log, dstr):
 
 
 def trend_today(log, df, dstr):
-    """3층 추세 조건 당일 캐시 (공식 일봉 종가 20개 + 09:30 시가). 실패하면 None."""
+    """추세 조건 당일 캐시 — 3층·모멘텀 공용 (공식 일봉 종가 20개 + 09:30 시가). 실패하면 None."""
     c = log.get("trend") or {}
     if c.get("d") == dstr:
         return c
@@ -1647,7 +1748,7 @@ def step():
                             band_px=None, band_t=None, mfe=0.0, mfe_t=None,
                             mfe_prem=-99.0, mfe_prem_t=None, filled=False, fill_t=None, res=None,
                             iv_m=base_iv, vchg=vchg,
-                            rules=(RULES_TAG if new_rules(dstr) else None))
+                            rules=rules_tag(dstr))
                         with shadow_guard("_record_shadow_entry"):
                             _record_shadow_entry(log, tr["open"], now, gsig["cur"])
                         print(f"  [갭/{tk}] 진입 커버{info['cover']:.2f} @{ep_use} "
@@ -1691,7 +1792,7 @@ def step():
                 same_tick = (gopen.get("found_at") == now.strftime("%H:%M"))
                 if same_tick:
                     pass                       # 진입 직후 같은 실행에서는 청산 판정 보류
-                elif not gopen["filled"] and now.time() >= GAP_TIMECUT:
+                elif not gopen["filled"] and now.time() >= gap_timecut(gopen["date"]):
                     res = "TIMECUT"
                 elif gopen["filled"] and _gtrail and ((cur >= _gtrail) if sgn > 0 else (cur <= _gtrail)):
                     res = "TRAIL"
@@ -1755,9 +1856,12 @@ def step():
                                  dict(open=None, trades=[], books={}, done={}, skips=[]))
             conf = (vchg is not None
                     and ((sgn > 0 and vchg < 0) or (sgn < 0 and vchg > 0)))
-            l1 = None
-            if new_rules(dstr) and is_today and mtr["open"] is None and mtr["done"].get(dstr) is None:
+            l1 = mtc = None
+            mjudge = is_today and mtr["open"] is None and mtr["done"].get(dstr) is None
+            if new_rules(dstr) and mjudge:
                 vg = l1 = l1_today(log, dstr)          # 09:45 전 폴링에서 미리 받아 둔다 (당일 불변)
+            if rules2(dstr) and mjudge:
+                mtc = trend_today(log, df, dstr)
             if not i15.get("ready"):
                 msig.update(state="WAIT", why="09:45 대기")
             elif cov15 is None or cov15 >= MOM_COVER_MAX:
@@ -1781,6 +1885,15 @@ def step():
                 msig.update(state="WAIT", why="L1 VIX 조회 실패 — 재시도")
             elif mtr["done"].get(dstr) == "l1":
                 msig.update(state="NO", why="L1 미달 — 모멘텀 안 되는 구간")
+            elif mtc and mtc["ok"]:                    # ok = 갭이 추세와 반대 (3층 자리) → 모멘텀은 안 함
+                msig.update(state="NO", why=f"갭이 추세와 반대 방향 ({trend_why(mtc)})")
+                mtr["done"][dstr] = "trend"
+                mtr["skips"].append(dict(d=dstr, reason="갭이 추세와 반대", gap=gsig["gap"],
+                                         vchg=vchg, cover=cov15))
+            elif rules2(dstr) and mjudge and not mtc and now.time() <= MOM_ENTRY_LAST:
+                msig.update(state="WAIT", why="추세 조회 실패 — 재시도")
+            elif mtr["done"].get(dstr) == "trend":
+                msig.update(state="NO", why="갭이 추세와 반대 방향 — 모멘텀 안 함")
             else:
                 msig.update(state="GO", why=f"확인 (갭 {gsig['gap']:+.2f}% · VIX {vchg:+.1f}%)")
                 if mtr["open"] is None and mtr["done"].get(dstr) is None and is_today:
@@ -1824,7 +1937,7 @@ def step():
                                 strike=mopt["strike"], premium=_mp, premium_q=_mq, basis="rt",
                                 spot_rt=ep,
                                 contracts=ent, prem_src="실시간(모델가)", iv_m=base_iv,
-                                rules=(RULES_TAG if new_rules(dstr) else None),
+                                rules=rules_tag(dstr),
                                 or_stop=(gsig["orl"] if sgn > 0 else gsig["orh"]),
                                 ext=ep, mfe=0.0, mfe_t=None,
                                 mfe_prem=-99.0, mfe_prem_t=None,
@@ -1977,8 +2090,8 @@ def step():
             reason = "STOP(당일저점)" if not open_pos.get("tp1_prem") else "STOP_AFTER_TP1"
         elif open_pos.get("tp1_prem") and runner_hit:
             reason = "RUNNER(+1σ)"
-        elif now.time() >= CUTOFF:
-            reason = f"CUTOFF({CUTOFF.strftime('%H:%M')})"
+        elif now.time() >= l3_timecut(dstr):
+            reason = f"CUTOFF({l3_timecut(dstr).strftime('%H:%M')})"
         if reason:
             t1 = open_pos.get("tp1_prem")
             if _rt:
@@ -2074,7 +2187,7 @@ def step():
                                entry_time=now.strftime("%H:%M"), entry_px=round(st["px"], 2),
                                score=st["score"], gap=round(st["gap"], 2), rsi=round(st["rsi"], 1),
                                stop_px=round(st.get("day_lo", st["px"]) * 0.9995, 2),
-                               version=model_version(dstr), rules=(RULES_TAG if new_rules(dstr) else None),
+                               version=model_version(dstr), rules=rules_tag(dstr),
                                vix_pct=(vg["pct"] if vg else None),
                                vix_state=(vg["state"] if vg else None),
                                pm_pos=(pmv["pos"] if pmv else None), iv_m=base_iv)

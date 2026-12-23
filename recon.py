@@ -158,7 +158,7 @@ def _manage_gap(post, pc, sgn):
         elif filled:
             ext = min(ext, lo) if sgn > 0 else max(ext, hi)
         res = None
-        if not filled and tc >= A.GAP_TIMECUT:
+        if not filled and tc >= A.gap_timecut(ts.date()):
             res = "TIMECUT"
         elif filled:
             tp = ext * (1 + A.GAP_TRAIL / 100) if sgn > 0 else ext * (1 - A.GAP_TRAIL / 100)
@@ -239,7 +239,7 @@ def recon_mom(g, sgn, t_ref):
 # ───────────────────────── 3층 ─────────────────────────
 def recon_l3(px, d, iv, *, vix_open=None):
     """3층 하루 재생 (L1·L2 통과한 날만 호출). 10:05부터 5분 폴링으로 VWAP -1σ 터치를 기다렸다가 ITM 콜.
-    청산: TP1(VWAP 도달, 가치 50%) → 러너 +1σ / 손절 당일저점 / 11:30 컷. 반환 dict 또는 None(터치 없음)."""
+    청산: TP1(VWAP 도달, 가치 50%) → 러너 +1σ / 손절 당일저점 / 시간 정리(A.l3_timecut). 반환 dict 또는 None(터치 없음)."""
     days = sorted({x.date() for x in px.index if x.date() <= d})[-3:]
     base = px[[x.date() in days for x in px.index]]
     base = base[(base.index.time >= dt.time(9, 30)) & (base.index.time < dt.time(16, 0))]
@@ -282,8 +282,8 @@ def recon_l3(px, d, iv, *, vix_open=None):
             reason = "STOP(당일저점)" if not pos["tp1_prem"] else "STOP_AFTER_TP1"
         elif pos["tp1_prem"] and s > 1e-9 and px_ >= w + s:
             reason = "RUNNER(+1σ)"
-        elif tc >= A.CUTOFF:
-            reason = f"CUTOFF({A.CUTOFF.strftime('%H:%M')})"
+        elif tc >= A.l3_timecut(d):
+            reason = f"CUTOFF({A.l3_timecut(d).strftime('%H:%M')})"
         if reason:
             t1 = pos["tp1_prem"]
             eff = 0.5 * t1 + 0.5 * cur if t1 else cur
@@ -374,6 +374,13 @@ def to_rt_basis(log, px, iv_of):
 
 
 # ───────────────────────── 데이터 ─────────────────────────
+def _fill_closes(s, tk, need):
+    """야후 종가 시리즈에 없는 거래일(need)을 Cboe 공식 종가로 채운다."""
+    miss = sorted(need - {x.date() for x in s.index})
+    add = {pd.Timestamp(p): A.cboe_close(tk)[p] for p in miss if p in A.cboe_close(tk)} if miss else {}
+    return pd.concat([s, pd.Series(add)]).sort_index() if add else s
+
+
 def load_market():
     px = yf.download("QQQ", period="60d", interval="5m", auto_adjust=False, progress=False, prepost=False)
     if isinstance(px.columns, pd.MultiIndex):
@@ -387,6 +394,11 @@ def load_market():
     v = _norm(yf.Ticker("^VIX").history(period="6mo")[["Open", "Close"]].dropna())
     vopen = {k.date(): float(r) for k, r in v["Open"].items()}
     vclose = {k.date(): float(r) for k, r in v["Close"].items()}
+    need = {A.prev_session(d) for d in {x.date() for x in px.index} if A.rules2(d)}   # 새 규칙 날의 전 거래일
+    for p in sorted(need - set(vclose)):
+        c = A.cboe_close("^VIX").get(p)
+        if c is not None:
+            vclose[p] = c
     try:
         vxn = _norm(yf.Ticker("^VXN").history(period="6mo")[["Open"]].dropna())
         ivm = {k.date(): float(r) / 100 for k, r in vxn["Open"].items()}
@@ -399,6 +411,7 @@ def load_market():
         for x in (a, b):
             try: x.index = x.index.tz_localize(None)
             except (TypeError, AttributeError): pass
+        a, b = _fill_closes(a, "^VIX9D", need), _fill_closes(b, "^VIX3M", need)
         ts = (a / b.reindex(a.index).ffill()).dropna()
         for d in sorted({x.date() for x in px.index}):
             w = ts[ts.index.date < d].tail(A.VIX_LOOKBACK).values
@@ -438,6 +451,8 @@ def main(market=None, now=None):
     prevc = {dl[i]: closes[dl[i - 1]] for i in range(1, len(dl))}
     vk = sorted(vclose)
     vchg = {vk[i]: (vopen[vk[i]] / vclose[vk[i - 1]] - 1) * 100 for i in range(1, len(vk)) if vk[i] in vopen}
+    for d in [d for d in vchg if A.rules2(d) and A.prev_session(d) not in vclose]:
+        del vchg[d]                                           # 전 거래일 종가를 모르면 변화율도 모른다
 
     floor = min(GAP_FLOOR, MOM_FLOOR, L3_FLOOR)
     days = sorted({x.date() for x in px.index if x.date() >= floor})
@@ -566,6 +581,14 @@ def main(market=None, now=None):
                     mtr["skips"] = mkeep + [dict(d=dstr, reason=f"L1 {vix_pct[d]:.0f}%", gap=round(gp, 3), vchg=round(vc, 2),
                                                  cover=round(xg["cover"], 2), recon=True)]
                     mtr["done"][dstr] = "l1"
+                    with A.shadow_guard("record_model_versions"):
+                        A.record_model_versions(log, dstr)
+                elif A.rules2(d) and not (mtc := A.trend_check(o0, [closes[k] for k in dl if k < d])):
+                    rep.append(f"  {d} 모멘텀 보류 — 추세 조건 데이터 없음")
+                elif A.rules2(d) and mtc["ok"]:
+                    mtr["skips"] = mkeep + [dict(d=dstr, reason="갭이 추세와 반대", gap=round(gp, 3), vchg=round(vc, 2),
+                                                 cover=round(xg["cover"], 2), recon=True)]
+                    mtr["done"][dstr] = "trend"
                     with A.shadow_guard("record_model_versions"):
                         A.record_model_versions(log, dstr)
                 elif leg is not None:

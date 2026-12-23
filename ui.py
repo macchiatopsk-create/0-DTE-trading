@@ -162,7 +162,7 @@ def stat_tiles(trades, books=None, sizes=None, cap0=None):
     return out
 
 
-RES_KO = {"TAKE": "메움 즉시 청산", "LIMIT": "전일 종가 지정가", "TIMECUT": "11:30 미필 정리",
+RES_KO = {"TAKE": "메움 즉시 청산", "LIMIT": "전일 종가 지정가", "TIMECUT": "시간 정리(못 메움)",
           "CUT": "14:00 마감", "EOD": "장 마감", "TRAIL": "트레일 청산", "TRAIL(1분)": "1분 트레일",
           "STOP(OR)": "OR 손절"}
 
@@ -247,7 +247,7 @@ def _pos_card(p, A, title='<span class="live"><i></i>LIVE</span> 거래 진행 �
     except Exception:
         pass
     rule = p.get("exit_rule") or "규칙대로 청산"
-    fill = f'메움 {p["fill_t"]}' if p.get("filled") else "메우기 전 · 11:30까지 못 메우면 정리"
+    fill = f'메움 {p["fill_t"]}' if p.get("filled") else f"메우기 전 · {A.gap_timecut(p['date']):%H:%M}까지 못 메우면 정리"
     bar = (f'<div class="prog"><div class="pbar"><i style="width:{prog * 100:.0f}%"></i></div>'
            f'<div class="plab"><span>진입 {p["entry"]}</span><span>지금 {spot}</span>'
            f'<span>목표 {p["target"]}</span></div></div>') if prog is not None else ""
@@ -344,9 +344,9 @@ def gap_tab(log, A, now):
     rules = ('<details class="card fold"><summary>규칙 보기</summary><div class="rules">'
              '<p><b>진입</b> 09:45 · 갭 0.6~1.5% · VIX 개장변화 5% 미만 · 커버 0.40~1.0 · ITM 1.5% 0DTE</p>'
              '<p><b>방향</b> 갭업 → 풋 / 갭다운 → 콜</p>'
-             '<p><b>청산</b> 풋은 메우는 순간 · 콜은 전일 종가 지정가 · 못 메우면 11:30 정리</p>'
+             '<p><b>청산</b> 풋은 메우는 순간 · 콜은 전일 종가 지정가 · 못 메우면 12:30 정리</p>'
              '<p><b>종목</b> QQQ만 · 하루 1건</p>'
-             '<p class="mut">12/23부터 적용. 그 전 기록은 갭 0.2% 이상 · ITM 0.8% · SPY 포함 규칙</p>'
+             '<p class="mut">12:30 정리는 12/24부터(그 전 11:30). 나머지는 12/23부터. 더 옛 기록은 갭 0.2% 이상 · ITM 0.8% · SPY 포함 규칙</p>'
              '</div></details>')
     old = legacy_gap(log, A)
     return (pos_html + today_html
@@ -417,7 +417,7 @@ def mom_tab(log, A, now):
     st = ms.get("state") if ms.get("d") == today else None
     lab = {"GO": "진입 조건", "VETO": "VIX 역행 · 관망", "NO": "대상 아님", "WAIT": "대기", "ERR": "오류", "OFF": "갭 없음"}
     sig = (f'<div class="card"><div class="ch"><span>오늘 신호</span><span class="chip">{lab.get(st, "장 전")}</span></div>'
-           f'<div class="mut">{E(ms.get("why") or "09:45에 판정 — 커버 0.40 미만 + VIX가 갭 방향을 확인 + L1 백분위 50 이상이면 갭 방향으로 진입")}</div></div>')
+           f'<div class="mut">{E(ms.get("why") or "09:45에 판정 — 커버 0.40 미만 + VIX가 갭 방향을 확인 + L1 백분위 50 이상 + 갭이 20일 추세와 같은 방향이면 진입")}</div></div>')
     pos = mtr.get("open")
     ph = ""
     if pos and pos.get("res") is None:
