@@ -14592,7 +14592,7 @@
     "found_at": "09:45",
     "opt_side": "call",
     "strike": 663.0,
-    "premium": 9.35,
+    "premium": 9.91,
     "premium_q": 7.8,
     "basis": "rt",
     "spot_rt": 672.33,
@@ -14623,13 +14623,18 @@
     "now_t": "11:30",
     "exit": 672.03,
     "exit_at": "11:30",
-    "exit_premium": 8.85,
-    "pnl_pct": -5.4,
-    "per_contract": -50.0,
+    "exit_premium": 8.98,
+    "pnl_pct": -11.6,
+    "per_contract": -114.96,
     "ux": -0.085,
     "cal_exit_premium": 8.99,
     "cal_pnl_pct": -6.7,
-    "cal_per_contract": -65.0
+    "cal_per_contract": -65.0,
+    "model_premium": 9.35,
+    "model_exit_premium": 8.85,
+    "model_pnl_pct": -5.4,
+    "model_per_contract": -50.0,
+    "price_src": "실가(로빈후드)"
    }
   ],
   "books": {
@@ -14691,7 +14696,7 @@
     ]
    },
    "40": {
-    "cap": 2983.15,
+    "cap": 2918.19,
     "trades": [
      {
       "d": "2026-12-18",
@@ -14703,14 +14708,14 @@
      {
       "d": "2026-12-23",
       "nc": 1,
-      "usd": -50.0,
-      "pct": -5.4,
+      "usd": -114.96,
+      "pct": -11.6,
       "res": "TIMECUT"
      }
     ]
    },
    "50": {
-    "cap": 3016.3,
+    "cap": 2951.34,
     "trades": [
      {
       "d": "2026-12-18",
@@ -14722,14 +14727,14 @@
      {
       "d": "2026-12-23",
       "nc": 1,
-      "usd": -50.0,
-      "pct": -5.4,
+      "usd": -114.96,
+      "pct": -11.6,
       "res": "TIMECUT"
      }
     ]
    },
    "60": {
-    "cap": 3016.3,
+    "cap": 2951.34,
     "trades": [
      {
       "d": "2026-12-18",
@@ -14741,14 +14746,14 @@
      {
       "d": "2026-12-23",
       "nc": 1,
-      "usd": -50.0,
-      "pct": -5.4,
+      "usd": -114.96,
+      "pct": -11.6,
       "res": "TIMECUT"
      }
     ]
    },
    "70": {
-    "cap": 2999.45,
+    "cap": 2869.53,
     "trades": [
      {
       "d": "2026-12-18",
@@ -14760,8 +14765,8 @@
      {
       "d": "2026-12-23",
       "nc": 2,
-      "usd": -100.0,
-      "pct": -5.4,
+      "usd": -229.92,
+      "pct": -11.6,
       "res": "TIMECUT"
      }
     ]
