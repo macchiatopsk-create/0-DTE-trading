@@ -307,22 +307,22 @@ def gap_tab(log, A, now):
     live = tr.get("live") or {}
     pos = tr.get("open")
     # 오늘 판정 카드
-    checks = (day and {"QQQ": day.get("QQQ"), "SPY": day.get("SPY")}) or \
+    checks = (day and {t: day.get(t) for t in A.v2_tickers(today)}) or \
              (live.get("checks") if live.get("d") == today else None)
     pick = (day or {}).get("pick")
     if checks:
-        tiles = "".join(_tick_tile(dict(checks[t] or {}, tk=t), pick == t, day is not None)
-                        for t in A.V2_TICKERS)
+        tiles = "".join(_tick_tile(dict(checks.get(t) or {}, tk=t), pick == t, day is not None)
+                        for t in A.v2_tickers(today))
         why = (day or {}).get("why")
         decided = (f'{day.get("at")} 판정 · ' + (f"{pick} 진입" if pick else "진입 없음")) if day else \
             f'{live.get("at", "")} 기준 · 09:45에 판정'
         today_html = (f'<div class="card"><div class="ch"><span>오늘 판정</span><span class="mut">{decided}</span></div>'
                       f'<div class="tks">{tiles}</div>'
                       + (f'<div class="mut sm">{E(why)}</div>' if why else "")
-                      + '<div class="mut sm">QQQ가 먼저 · QQQ가 안 걸리면 SPY · 하루 1건</div></div>')
+                      + '<div class="mut sm">QQQ만 · 갭 0.6% 이상 · 하루 1건</div></div>')
     else:
         today_html = ('<div class="card"><div class="ch"><span>오늘 판정</span></div>'
-                      '<div class="empty">장 전 · 09:45에 QQQ → SPY 순서로 판정합니다</div></div>')
+                      '<div class="empty">장 전 · 09:45에 QQQ를 판정합니다</div></div>')
     pos_html = _pos_card(pos, A) if (pos and pos.get("res") is None) else ""
     done_t = next((t for t in reversed(trades) if t.get("date") == today), None)
     if done_t and not pos_html:
@@ -337,16 +337,16 @@ def gap_tab(log, A, now):
               ('<b>보유</b>' if pk else '<b class="mut">—</b>'))
         q = (v.get("QQQ") or {}).get("why", ""); s = (v.get("SPY") or {}).get("why", "")
         jr += (f'<div class="jrow"><span class="jd">{d[5:].replace("-", "/")}</span>'
-               f'<span class="jm">{"<i>" + pk + "</i> " if pk else ""}QQQ {E(q)}<br>SPY {E(s)}'
+               f'<span class="jm">{"<i>" + pk + "</i> " if pk else ""}QQQ {E(q)}{("<br>SPY " + E(s)) if s else ""}'
                f'{("<br>" + E(v["why"])) if v.get("why") else ""}</span>{rt}</div>')
     journal = (f'<details class="card fold"><summary>일자별 판정 기록 <span class="mut">왜 들어갔고 왜 안 들어갔는지</span></summary>'
                f'{jr or "<div class=empty>기록은 11/4부터 쌓입니다</div>"}</details>')
     rules = ('<details class="card fold"><summary>규칙 보기</summary><div class="rules">'
-             '<p><b>진입</b> 09:45 · 갭 0.2~1.5% · VIX 개장변화 5% 미만 · 커버 0.40~1.0 · ITM 0.8% 0DTE</p>'
-             '<p><b>방향</b> 갭업 → 풋 / 갭다운 → 콜(남은거리÷전일 폭 rv &lt; 0.20일 때만)</p>'
+             '<p><b>진입</b> 09:45 · 갭 0.6~1.5% · VIX 개장변화 5% 미만 · 커버 0.40~1.0 · ITM 1.5% 0DTE</p>'
+             '<p><b>방향</b> 갭업 → 풋 / 갭다운 → 콜</p>'
              '<p><b>청산</b> 풋은 메우는 순간 · 콜은 전일 종가 지정가 · 못 메우면 11:30 정리</p>'
-             '<p><b>종목</b> QQQ 먼저, 안 걸리면 SPY · 하루 1건</p>'
-             '<p class="mut">백테스트(로빈후드 5분봉 2/24~10/30, 보정 IV): 23건 +307% · 손실 합 -16 · 최악 -8</p>'
+             '<p><b>종목</b> QQQ만 · 하루 1건</p>'
+             '<p class="mut">12/23부터 적용. 그 전 기록은 갭 0.2% 이상 · ITM 0.8% · SPY 포함 규칙</p>'
              '</div></details>')
     old = legacy_gap(log, A)
     return (pos_html + today_html
@@ -417,7 +417,7 @@ def mom_tab(log, A, now):
     st = ms.get("state") if ms.get("d") == today else None
     lab = {"GO": "진입 조건", "VETO": "VIX 역행 · 관망", "NO": "대상 아님", "WAIT": "대기", "ERR": "오류", "OFF": "갭 없음"}
     sig = (f'<div class="card"><div class="ch"><span>오늘 신호</span><span class="chip">{lab.get(st, "장 전")}</span></div>'
-           f'<div class="mut">{E(ms.get("why") or "09:45에 판정 — 커버 0.40 미만 + VIX가 갭 방향을 확인하면 갭 방향으로 진입")}</div></div>')
+           f'<div class="mut">{E(ms.get("why") or "09:45에 판정 — 커버 0.40 미만 + VIX가 갭 방향을 확인 + L1 백분위 50 이상이면 갭 방향으로 진입")}</div></div>')
     pos = mtr.get("open")
     ph = ""
     if pos and pos.get("res") is None:
