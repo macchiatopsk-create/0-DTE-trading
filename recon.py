@@ -69,15 +69,16 @@ def _tau(hm, d, floor=0.02):
     return max(close.hour + close.minute / 60 - _hours(hm), floor) / 24 / 365
 
 
-def _strike(ep, oside):
-    """라이브 itm_opt 근사: 스팟 대비 0.8% ITM에 가장 가까운 $1 스트라이크."""
-    return float(round(ep * 0.992)) if oside == "call" else float(round(ep * 1.008))
+def _strike(ep, oside, d=None):
+    """라이브 itm_opt 근사: 그날 규칙의 ITM 비율에 가장 가까운 $1 스트라이크."""
+    f = A.itm_frac(d) if d is not None else A.ITM_OLD
+    return float(round(ep * (1 - f))) if oside == "call" else float(round(ep * (1 + f)))
 
 
 def _option_leg(oside, ep, t_in, exit_px, t_out, iv, spot_in=None, *, d=None):
     """(strike, 진입 프리미엄, 청산 프리미엄(스프레드 반영), 손익%, 계약당 손익$) — 모델가.
     spot_in: 진입 순간의 실제 기초가 (VWAP 대기 진입은 기준가 ep와 체결 순간 가격이 다르다)."""
-    K = _strike(ep, oside)
+    K = _strike(ep, oside, d)
     fl = "c" if oside == "call" else "p"
     prem = bsm(fl, ep if spot_in is None else spot_in, K, _tau(t_in, d, 0.05), iv)
     if prem <= 0.05:
@@ -260,7 +261,7 @@ def recon_l3(px, d, iv, *, vix_open=None):
                 return None
             if st["dev"] > -A.ENTRY_BAND_SIG:
                 continue
-            K = float(round(px_ * 0.992))
+            K = _strike(px_, "call", d)
             prem = bsm("c", px_, K, _tau(_hm(tc), d, 0.05), iv)
             if prem <= 0.05:
                 return None
@@ -477,6 +478,8 @@ def main(market=None, now=None):
 
         # ── 갭필: 6개 트랙 ──
         for tf in (A.GAP_TFS if (in_gap and d >= GAP_FLOOR) else ()):
+            if A.new_rules(d) and tf in A.GAP_TF_OFF:
+                continue
             for em in A.GAP_ENTRIES:
                 tk = f"{tf}|{em}"
                 tr = tracks.setdefault(tk, dict(open=None, trades=[], books={}, done={}))
@@ -506,6 +509,8 @@ def main(market=None, now=None):
                     if sk:
                         _skip(f"커버 {x['cover']:.2f} 미달")
                     continue
+                if abs(gp) < A.gap_floor(d):
+                    _skip(f"갭 {A.gap_floor(d):.1f}% 미만"); continue
                 if vix_out:
                     _skip(f"VIX변화 {vc:+.1f}%"); continue
                 if x.get("no_spot"):
@@ -555,6 +560,14 @@ def main(market=None, now=None):
                     mtr["done"][dstr] = "veto"
                     with A.shadow_guard("record_model_versions"):
                         A.record_model_versions(log, dstr)
+                elif A.new_rules(d) and vix_pct.get(d) is None:
+                    rep.append(f"  {d} 모멘텀 보류 — L1 데이터 없음")
+                elif A.new_rules(d) and vix_pct[d] < A.VIX_GATE_PCT:
+                    mtr["skips"] = mkeep + [dict(d=dstr, reason=f"L1 {vix_pct[d]:.0f}%", gap=round(gp, 3), vchg=round(vc, 2),
+                                                 cover=round(xg["cover"], 2), recon=True)]
+                    mtr["done"][dstr] = "l1"
+                    with A.shadow_guard("record_model_versions"):
+                        A.record_model_versions(log, dstr)
                 elif leg is not None:
                     K, prem, ex, pct, per = leg
                     ux = ((mm["exit_px"] - mm["ep"]) / mm["ep"] * 100) if sgn > 0 else ((mm["ep"] - mm["exit_px"]) / mm["ep"] * 100)
@@ -591,13 +604,17 @@ def main(market=None, now=None):
                 v.update(res=f"NO-GO · L1 백분위 {vp:.0f}% < {A.VIX_GATE_PCT:.0f}", final=True)
             elif pp <= A.PM_POS_MIN:
                 v.update(res=f"NO-GO · L2 프리마켓 위치 {pp:.2f} ≤ {A.PM_POS_MIN}", final=True)
+            elif A.new_rules(d) and not (tc := A.trend_check(o0, [closes[k] for k in dl if k < d])):
+                v.update(res="보류 — 추세 조건 데이터 없음")
+            elif A.new_rules(d) and not tc["ok"]:
+                v.update(res=f"NO-GO · 갭이 추세와 같은 방향 ({A.trend_why(tc)})", final=True)
             else:
                 p3 = recon_l3(px, d, iv, vix_open=vopen.get(d))
                 if p3 is None:
                     v.update(res="L1·L2 통과 · 11:30까지 VWAP -1σ 터치 없음", final=True)
                 else:
                     rec = dict(date=dstr, side="call", recon=True, mfe=-99.0, mfe_t=None, mfe_prem=-99.0,
-                               mfe_prem_t=None, iv=round(iv, 4), symbol="", version=A.VERSION,
+                               mfe_prem_t=None, iv=round(iv, 4), symbol="", version=A.model_version(d),
                                vix_pct=vp, vix_state="LIVE", pm_pos=pp, contracts={}, **p3)
                     rec["reason"] = p3["reason"] + TAG
                     log.setdefault("trades", []).append(rec)

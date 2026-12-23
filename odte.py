@@ -150,7 +150,63 @@ V2_TICKERS = ("QQQ", "SPY")
 V2_CALL_RV = 0.20
 V2_CAPITAL = 3000.0
 V2_SIZES = [0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70]
-V2_ITM = 0.008
+
+# ── 규칙 개정 (2026-12-22 형님 결정, 12/23 거래일부터) — 근거: docs/결정-2026-12-22.md ──
+# 날짜로 가른다: recon.py가 지난 날을 재구성할 때는 그날 쓰던 규칙을 그대로 쓴다.
+#  - 전 트랙 행사가 ITM 1.5%
+#  - 갭필: QQQ만, |갭| 0.6% 이상 (SPY 갭필·1시간봉 트랙은 신규 진입 끔, v2 콜 rv 필터 없음)
+#  - 모멘텀: 3층 L1(VIX9D/VIX3M 백분위 >= 50)을 통과한 날만
+#  - 3층: 당일 갭이 20일 평균선 추세와 반대인 날만
+RULES_FROM = dt.date(2026, 12, 23)
+RULES_TAG = "2026-12-23"
+ITM_OLD, ITM_NEW = 0.008, 0.015
+GAP_MIN_NEW = 0.60
+GAP_TF_OFF = ("1h",)
+TREND_MA = 20
+
+
+def new_rules(d):
+    if isinstance(d, str):
+        d = dt.date.fromisoformat(d)
+    return d >= RULES_FROM
+
+
+def model_version(d):
+    """그날 규칙의 버전 이름 — 지난 날을 나중에 재구성해도 옛 이름이 붙는다."""
+    return "itm-2.1" if new_rules(d) else VERSION
+
+
+def itm_frac(d):
+    return ITM_NEW if new_rules(d) else ITM_OLD
+
+
+def itm_kw(d):
+    return dict(itm=ITM_NEW) if new_rules(d) else {}
+
+
+def gap_floor(d):
+    return GAP_MIN_NEW if new_rules(d) else GAP_MIN
+
+
+def v2_tickers(d):
+    return ("QQQ",) if new_rules(d) else V2_TICKERS
+
+
+def trend_check(open_px, closes):
+    """3층 추세 조건. closes: 전일까지의 공식 종가(오래된 것부터). 갭 방향과 20일 추세가 반대면 ok.
+    반환 dict(ok, gap, ma) — 종가가 모자라면 None."""
+    c = [float(x) for x in closes][-TREND_MA:]
+    if len(c) < TREND_MA or not open_px:
+        return None
+    gap = (float(open_px) / c[-1] - 1) * 100
+    ma = (c[-1] / (sum(c) / len(c)) - 1) * 100
+    return dict(ok=(1 if gap > 0 else -1) * ma <= 0, gap=round(gap, 3), ma=round(ma, 2))
+
+
+def trend_why(tc):
+    return f"갭 {tc['gap']:+.2f}% · 20일선 {'위' if tc['ma'] > 0 else '아래'} {abs(tc['ma']):.1f}%"
+
+
 PAGES_URL = "https://macchiatopsk-create.github.io/0-DTE-trading/"
 
 
@@ -254,7 +310,7 @@ def shadow_guard(hook):
 
 def record_model_versions(log, dstr):
     return log.setdefault("model_history", {}).setdefault(
-        dstr, dict(model_version=MODEL_VERSION, iv_cal_version=IV_CAL_VERSION))
+        dstr, dict(model_version=model_version(dstr), iv_cal_version=IV_CAL_VERSION))
 
 
 def _record_shadow_entry(log, pos, when, spot):
@@ -1028,14 +1084,16 @@ def prev_range(df):
     return float(p["High"].max()) - float(p["Low"].min())
 
 
-def v2_check(tk, g, df, vchg):
+def v2_check(tk, g, df, vchg, d=None):
     """09:45 판정. 반환 dict(ok, wait, why, gap, cover, rv, side, entry, target)."""
     out = dict(tk=tk, ok=False, wait=False, why="", gap=None, cover=None, rv=None)
     if not g or g.get("state") == "ERR":
         out.update(why="데이터 조회 실패", wait=True); return out
     out["gap"] = g.get("gap")
     if g.get("state") == "NO_GAP":
-        out["why"] = f"갭 {g['gap']:+.2f}% — 0.2~1.5% 밖"; return out
+        out["why"] = f"갭 {g['gap']:+.2f}% — {gap_floor(d) if d else GAP_MIN:.1f}~1.5% 밖"; return out
+    if d and g.get("gap") is not None and abs(g["gap"]) < gap_floor(d):
+        out["why"] = f"갭 {g['gap']:+.2f}% — {gap_floor(d):.1f}% 미만"; return out
     info = (g.get("tfs") or {}).get("15m") or {}
     out.update(cover=info.get("cover"), entry=info.get("entry"), target=g.get("target"),
                side=("put" if g["sgn"] > 0 else "call"))
@@ -1050,7 +1108,7 @@ def v2_check(tk, g, df, vchg):
         out["why"] = f"커버 {info['cover']:.2f} — 0.40 미만"; return out
     if vchg is not None and abs(vchg) >= GAP_VIX_SKIP:
         out["why"] = f"VIX 개장변화 {vchg:+.1f}% — 5% 이상"; return out
-    if out["side"] == "call" and (out["rv"] is None or out["rv"] >= V2_CALL_RV):
+    if not (d and new_rules(d)) and out["side"] == "call" and (out["rv"] is None or out["rv"] >= V2_CALL_RV):
         out["why"] = f"콜인데 rv {out['rv'] if out['rv'] is not None else '?'} — 0.20 이상"; return out
     out.update(ok=True, why="조건 충족")
     return out
@@ -1139,13 +1197,13 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
     tr = v2_state(log)
     hm = now.strftime("%H:%M")
     # ── 판정·진입 (09:45 + 유예 4분 안에서만) ──
-    checks = {tk: v2_check(tk, gsigs.get(tk), dfs.get(tk), vchg) for tk in V2_TICKERS}
+    checks = {tk: v2_check(tk, gsigs.get(tk), dfs.get(tk), vchg, dstr) for tk in v2_tickers(dstr)}
     tr["live"] = dict(d=dstr, at=hm, checks=checks)
     if is_today and tr["open"] is None and tr["done"].get(dstr) is None:
         ref = dt.datetime.strptime(GAP_TF_TIME["15m"], "%H:%M")
         late = (now.hour * 60 + now.minute) - (ref.hour * 60 + ref.minute) > GAP_ENTRY_GRACE
         pick = None
-        for tk in V2_TICKERS:
+        for tk in v2_tickers(dstr):
             c = checks[tk]
             if c["wait"] and not late:
                 break                                   # 우선순위 종목이 아직 판정 전이면 기다린다
@@ -1154,9 +1212,9 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
         # 09:45 전에는 확정하지 않는다 — 개장 직후 봉 값이 나중에 고쳐지는 일이 있다
         # (2026-11-05: 09:35에 QQQ 갭 -1.55%로 '범위 밖' 확정, 실제 갭은 -1.28%)
         at_ref = now.time() >= dt.datetime.strptime(GAP_TF_TIME["15m"], "%H:%M").time()
-        decided = (at_ref and (pick is not None or all(not checks[t]["wait"] for t in V2_TICKERS))) or late
+        decided = (at_ref and (pick is not None or all(not checks[t]["wait"] for t in v2_tickers(dstr)))) or late
         if decided:
-            day = dict(at=hm, pick=None, QQQ=checks["QQQ"], SPY=checks["SPY"])
+            day = dict(at=hm, pick=None, **checks)
             if pick and late:
                 day["why"] = f"늦은 발견({hm}) — 진입 안 함"
                 pick = None
@@ -1164,8 +1222,8 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
                 c = checks[pick]; g = gsigs[pick]
                 side = c["side"]; ep = c["entry"]
                 iv = v2_iv(pick, base_iv, log, dstr)
-                opt = itm_opt(ep, today_expiry(now.date()), side, 1e9, sym=pick)
-                strike = opt["strike"] if opt else float(round(ep * (1 + V2_ITM if side == "put" else 1 - V2_ITM)))
+                opt = itm_opt(ep, today_expiry(now.date()), side, 1e9, sym=pick, **itm_kw(dstr))
+                strike = opt["strike"] if opt else float(round(ep * (1 + itm_frac(dstr) if side == "put" else 1 - itm_frac(dstr))))
                 prem = rt_premium(side, strike, now, g["cur"], iv) or (opt or {}).get("premium")
                 if prem and prem > 0:
                     cost = prem * 100
@@ -1180,6 +1238,7 @@ def v2_step(log, now, dstr, nstr, is_today, vchg, base_iv, dfs, gsigs):
                                       premium=prem, premium_q=(opt or {}).get("premium"), basis="rt",
                                       spot_rt=g["cur"], iv_m=iv, contracts=ent,
                                       exit_rule=("메우면 바로 청산" if side == "put" else "전일 종가 지정가"),
+                                      rules=(RULES_TAG if new_rules(dstr) else None),
                                       filled=False, fill_t=None, mfe=0.0, mfe_t=None,
                                       mfe_prem=-99.0, mfe_prem_t=None, res=None)
                     with shadow_guard("_record_shadow_entry"):
@@ -1365,19 +1424,19 @@ def opt_premium(strike, side, expiry, tk=TICKER):
         return None
 
 
-def itm_opt(spot, expiry, side="call", cap=None, sym=TICKER):
-    """델타 0.70~0.80 ITM 콜/풋. 콜은 스팟보다 낮은 스트라이크, 풋은 높은 스트라이크."""
+def itm_opt(spot, expiry, side="call", cap=None, sym=TICKER, itm=ITM_OLD):
+    """스팟에서 itm 비율만큼 안쪽 ITM 콜/풋. 콜은 스팟보다 낮은 스트라이크, 풋은 높은 스트라이크."""
     try:
         tk = yf.Ticker(sym)
         ch = tk.option_chain(expiry)
         df = ch.calls if side == "call" else ch.puts
-        itm = df[df["strike"] < spot].copy() if side == "call" else df[df["strike"] > spot].copy()
-        if itm.empty: return None
-        target = spot * (0.992 if side == "call" else 1.008)
-        itm["dist"] = (itm["strike"] - target).abs()
-        itm = itm.sort_values("dist")
+        rows = df[df["strike"] < spot].copy() if side == "call" else df[df["strike"] > spot].copy()
+        if rows.empty: return None
+        target = spot * (1 - itm if side == "call" else 1 + itm)
+        rows["dist"] = (rows["strike"] - target).abs()
+        rows = rows.sort_values("dist")
         budget = cap if cap is not None else CAPITAL_START
-        for _, r in itm.iterrows():
+        for _, r in rows.iterrows():
             b = float(r.get("bid") or 0); a = float(r.get("ask") or 0)
             prem = round((b + a) / 2, 2) if (b > 0 and a > 0) else round(float(r.get("lastPrice") or 0), 2)
             if prem <= 0 or prem * 100 > budget: continue
@@ -1390,21 +1449,20 @@ def itm_opt(spot, expiry, side="call", cap=None, sym=TICKER):
         return None
 
 
-def itm_call(spot, expiry):
+def itm_call(spot, expiry, itm=ITM_OLD):
     """델타 0.70~0.80 최근접 ITM 콜. yfinance 체인의 ITM 콜에서 스팟-스트라이크 거리로 근사 선택
     (yfinance는 그리스 미제공 -> 거리 기반: 델타 0.75 ~= 스팟-0.7%~0.9% 아래 스트라이크)."""
     try:
         tk = yf.Ticker(TICKER)
         ch = tk.option_chain(expiry)
         calls = ch.calls
-        itm = calls[calls["strike"] < spot].copy()
-        if itm.empty:
+        rows = calls[calls["strike"] < spot].copy()
+        if rows.empty:
             return None
-        # 목표 스트라이크: 스팟의 -0.6% ~ -1.0% 구간 중심 (-0.8%)
-        target = spot * 0.992
-        itm["dist"] = (itm["strike"] - target).abs()
-        itm = itm.sort_values("dist")
-        for _, r in itm.iterrows():
+        target = spot * (1 - itm)
+        rows["dist"] = (rows["strike"] - target).abs()
+        rows = rows.sort_values("dist")
+        for _, r in rows.iterrows():
             b = float(r.get("bid") or 0); a = float(r.get("ask") or 0)
             prem = round((b + a) / 2, 2) if (b > 0 and a > 0) else round(float(r.get("lastPrice") or 0), 2)
             if prem <= 0:
@@ -1444,6 +1502,36 @@ def today_expiry(d):
     return d.strftime("%Y-%m-%d")
 
 # ───────────────────────── 로직 ─────────────────────────
+def l1_today(log, dstr):
+    """L1 게이트 당일 캐시. 전일 종가 기준이라 하루 동안 바뀌지 않는다. 조회 실패(ERR)는 캐시하지 않는다."""
+    c = log.get("l1_day") or {}
+    if c.get("d") == dstr:
+        return dict(c["vg"])
+    vg = vix_gate()
+    if vg and vg.get("state") in ("LIVE", "DEAD"):
+        log["l1_day"] = dict(d=dstr, vg=vg)
+    return vg
+
+
+def trend_today(log, df, dstr):
+    """3층 추세 조건 당일 캐시 (공식 일봉 종가 20개 + 09:30 시가). 실패하면 None."""
+    c = log.get("trend") or {}
+    if c.get("d") == dstr:
+        return c
+    try:
+        d = dt.date.fromisoformat(dstr)
+        h = yf.Ticker(TICKER).history(period="3mo", interval="1d", auto_adjust=False)["Close"].dropna()
+        closes = [float(v) for k, v in h.items() if k.date() < d]
+        rt = df[(df.index.date == d) & (df.index.time >= dt.time(9, 30))]
+        tc = trend_check(float(rt["Open"].iloc[0]), closes)
+        if tc:
+            log["trend"] = dict(tc, d=dstr)
+            return log["trend"]
+    except Exception as e:
+        print(f"  추세 조건 조회 실패: {type(e).__name__}: {e}")
+    return None
+
+
 def step():
     now = dt.datetime.now(NY)
     log = load_log()
@@ -1503,12 +1591,16 @@ def step():
                     gap=gsig["gap"], at=now.strftime("%H:%M"), **kw))
                 print(f"  [갭/{tk}] 스킵 — {reason} (커버 {info['cover']:.2f})")
 
-            if (gopen is None and tr["done"].get(dstr) is None and is_today
+            if new_rules(dstr) and tf in GAP_TF_OFF:
+                pass                       # 신규 진입 끔 (기록은 보관)
+            elif (gopen is None and tr["done"].get(dstr) is None and is_today
                     and info.get("ready") and info.get("over")):
                 _skip("이미 메움(커버≥1.0)")
             elif (gopen is None and tr["done"].get(dstr) is None and is_today
                     and info["ok"] and (ep_use or _too_late)):
-                if vchg is not None and abs(vchg) >= GAP_VIX_SKIP:
+                if abs(gsig["gap"]) < gap_floor(dstr):
+                    _skip(f"갭 {gap_floor(dstr):.1f}% 미만")
+                elif vchg is not None and abs(vchg) >= GAP_VIX_SKIP:
                     # 백테스트 우주 필터: 개장 VIX |변화|>=5% 는 대상 밖.
                     # (조회 실패 시에는 통과 — 일시 장애로 거래를 잃지 않게 fail-open)
                     _skip(f"VIX변화 {vchg:+.1f}%")
@@ -1522,7 +1614,7 @@ def step():
                 else:
                     late = False
                     oside = "put" if gsig["sgn"] > 0 else "call"
-                    gopt = itm_opt(ep_use, today_expiry(today), oside, 1e9)
+                    gopt = itm_opt(ep_use, today_expiry(today), oside, 1e9, **itm_kw(dstr))
                     if gopt:
                         prem_q = gopt["premium"]                 # 야후 호가(10~15분 지연) — 참고 기록
                         prem = rt_premium(oside, gopt["strike"], now, gsig["cur"], base_iv) or prem_q   # 북·손익 기준
@@ -1554,7 +1646,8 @@ def step():
                             prem_src=("소급" if late else "실시간(모델가)"),
                             band_px=None, band_t=None, mfe=0.0, mfe_t=None,
                             mfe_prem=-99.0, mfe_prem_t=None, filled=False, fill_t=None, res=None,
-                            iv_m=base_iv, vchg=vchg)
+                            iv_m=base_iv, vchg=vchg,
+                            rules=(RULES_TAG if new_rules(dstr) else None))
                         with shadow_guard("_record_shadow_entry"):
                             _record_shadow_entry(log, tr["open"], now, gsig["cur"])
                         print(f"  [갭/{tk}] 진입 커버{info['cover']:.2f} @{ep_use} "
@@ -1639,7 +1732,8 @@ def step():
     try:                                   # 갭필 v2 (QQQ 우선 · SPY 보조)
         dfs, gsigs = {"QQQ": df}, {}
         try:
-            dfs["SPY"] = intraday_t("SPY")
+            if "SPY" in v2_tickers(dstr):
+                dfs["SPY"] = intraday_t("SPY")
         except Exception as e:
             print(f"  SPY 조회 실패: {type(e).__name__}: {e}")
         for _tk, _df in dfs.items():
@@ -1650,6 +1744,7 @@ def step():
         print(f"  갭필 v2 실패: {type(e).__name__}: {e}")
 
     # ── 모멘텀 트랙 (VIX확인 스킵데이 → 갭 방향) ──
+    vg = None
     try:
         msig = dict(d=dstr, vchg=vchg, state="OFF", why="")
         if gsig and "sgn" in gsig and gsig.get("tfs"):
@@ -1660,6 +1755,9 @@ def step():
                                  dict(open=None, trades=[], books={}, done={}, skips=[]))
             conf = (vchg is not None
                     and ((sgn > 0 and vchg < 0) or (sgn < 0 and vchg > 0)))
+            l1 = None
+            if new_rules(dstr) and is_today and mtr["open"] is None and mtr["done"].get(dstr) is None:
+                vg = l1 = l1_today(log, dstr)          # 09:45 전 폴링에서 미리 받아 둔다 (당일 불변)
             if not i15.get("ready"):
                 msig.update(state="WAIT", why="09:45 대기")
             elif cov15 is None or cov15 >= MOM_COVER_MAX:
@@ -1674,6 +1772,15 @@ def step():
                     mtr["done"][dstr] = "veto"
                     mtr["skips"].append(dict(d=dstr, reason="VIX역행", gap=gsig["gap"],
                                              vchg=vchg, cover=cov15))
+            elif l1 is not None and l1.get("state") == "DEAD":
+                msig.update(state="NO", why=f"L1 백분위 {l1['pct']:.0f}% < {VIX_GATE_PCT:.0f} — 모멘텀 안 되는 구간")
+                mtr["done"][dstr] = "l1"
+                mtr["skips"].append(dict(d=dstr, reason=f"L1 {l1['pct']:.0f}%", gap=gsig["gap"],
+                                         vchg=vchg, cover=cov15))
+            elif l1 is not None and l1.get("state") != "LIVE" and now.time() <= MOM_ENTRY_LAST:
+                msig.update(state="WAIT", why="L1 VIX 조회 실패 — 재시도")
+            elif mtr["done"].get(dstr) == "l1":
+                msig.update(state="NO", why="L1 미달 — 모멘텀 안 되는 구간")
             else:
                 msig.update(state="GO", why=f"확인 (갭 {gsig['gap']:+.2f}% · VIX {vchg:+.1f}%)")
                 if mtr["open"] is None and mtr["done"].get(dstr) is None and is_today:
@@ -1686,7 +1793,7 @@ def step():
                     else:
                         oside = "call" if sgn > 0 else "put"     # 갭 방향 (갭필과 반대)
                         ep = gsig["cur"]
-                        mopt = itm_opt(ep, today_expiry(today), oside, 1e9)
+                        mopt = itm_opt(ep, today_expiry(today), oside, 1e9, **itm_kw(dstr))
                         if mopt:
                             _mq = mopt["premium"]                 # 야후 호가(지연) — 참고 기록
                             _mp = rt_premium(oside, mopt["strike"], now, ep, base_iv) or _mq   # 북·손익 기준
@@ -1717,6 +1824,7 @@ def step():
                                 strike=mopt["strike"], premium=_mp, premium_q=_mq, basis="rt",
                                 spot_rt=ep,
                                 contracts=ent, prem_src="실시간(모델가)", iv_m=base_iv,
+                                rules=(RULES_TAG if new_rules(dstr) else None),
                                 or_stop=(gsig["orl"] if sgn > 0 else gsig["orh"]),
                                 ext=ep, mfe=0.0, mfe_t=None,
                                 mfe_prem=-99.0, mfe_prem_t=None,
@@ -1806,7 +1914,8 @@ def step():
     # 갭/모멘텀 기록을 먼저 저장 — 아래 3층 로직에서 예외가 나도 방금 한 진입·청산이 사라지지 않게
     save_log(log)
     # 무거운 조회(2년치 × 20종목)는 09:45 판정·진입을 늦추지 않도록 갭/모멘텀 처리 뒤에 한다
-    vg = vix_gate()
+    if not vg or vg.get("state") == "ERR":
+        vg = l1_today(log, dstr) if (new_rules(dstr) and is_today) else vix_gate()
     pmv = premarket_pos()
     log["macro"] = macro_match()
     log["vix"] = vg                      # early return 경로에서도 화면에 남도록 즉시 저장
@@ -1931,6 +2040,12 @@ def step():
         status = (f"NO TRADE · 프리마켓 위치 {pmv['pos']:.2f} <= {PM_POS_MIN} (롱 엣지 없음)" if pmv
                   else "NO TRADE · L2 프리마켓 조회 실패 (판정 불가)")
         print(f"  {status}")
+    elif new_rules(dstr) and not (tc := trend_today(log, df, dstr)):
+        status = "NO TRADE · 추세 조건 조회 실패 (판정 불가)"
+        print(f"  {status}")
+    elif new_rules(dstr) and not tc["ok"]:
+        status = f"NO TRADE · 갭이 추세와 같은 방향 ({trend_why(tc)})"
+        print(f"  {status}")
     elif st["dev"] > -ENTRY_BAND_SIG:
         _pm_s = f"{pmv['pos']:.2f}" if pmv else "조회실패"
         _vx_s = f"{vg['pct']:.0f}%" if vg else "조회실패"
@@ -1938,7 +2053,7 @@ def step():
                   f"· VWAP -1σ 터치 대기 (현재 {st['dev']:+.2f}σ)")
     else:
         cap = CAPITAL_START + sum(t.get("pnl_usd", 0) for t in log.get("trades", []))
-        opt = itm_call(st["px"], today_expiry(today))
+        opt = itm_call(st["px"], today_expiry(today), **itm_kw(dstr))
         if not opt:
             status = "진입 조건 충족 · ITM 콜 데이터 없음"
         elif (rt_premium("call", opt["strike"], now, st["px"], base_iv) or opt["premium"]) * 100 > cap:
@@ -1959,7 +2074,7 @@ def step():
                                entry_time=now.strftime("%H:%M"), entry_px=round(st["px"], 2),
                                score=st["score"], gap=round(st["gap"], 2), rsi=round(st["rsi"], 1),
                                stop_px=round(st.get("day_lo", st["px"]) * 0.9995, 2),
-                               version=VERSION,
+                               version=model_version(dstr), rules=(RULES_TAG if new_rules(dstr) else None),
                                vix_pct=(vg["pct"] if vg else None),
                                vix_state=(vg["state"] if vg else None),
                                pm_pos=(pmv["pos"] if pmv else None), iv_m=base_iv)
