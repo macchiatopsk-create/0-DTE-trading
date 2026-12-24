@@ -199,6 +199,19 @@ def v2_tickers(d):
 RULES2_FROM = dt.date(2026, 12, 24)
 RULES2_TAG = "2026-12-24"
 TIMECUT_NEW = dt.time(12, 30)
+# 12/28 거래일부터: VIX 개장 봉이 전일 종가 그대로면(아직 새로 계산되지 않은 값) 시가로 쓰지 않는다
+# (2026-12-24: 09:30 15.68 = 전일 종가 → 변화 0.0%로 확정됨. 09:31 실제 값은 15.42, -1.7%)
+VIX_FRESH_FROM = dt.date(2026, 12, 28)
+
+
+def vix_stale(day, op, prev_close):
+    """day의 VIX 시가 op가 전일 종가를 그대로 찍은 값인가."""
+    return day >= VIX_FRESH_FROM and abs(float(op) - float(prev_close)) < 0.005
+
+
+def first_fresh_open(opens, prev_close):
+    """시간순 시가들 중 전일 종가와 달라진 첫 값. 아직 없으면 None."""
+    return next((float(x) for x in opens if abs(float(x) - float(prev_close)) >= 0.005), None)
 
 
 def rules2(d):
@@ -486,7 +499,7 @@ def vix_open_chg(shadow_day=None):
         prev = h[[x.date() < today_ for x in h.index]]
         if not len(prev) and shadow_day is None:
             return None
-        op = None
+        op, rth = None, None
         try:
             # VIX는 03:00 ET부터 야간(GTH) 값이 나온다 → 09:30 ET 이후 첫 봉만 시가로 쓴다
             # (2026-11-09: 03:00 첫 봉 25.08 → 변화 -2.18%로 잡힘. 09:30 시가 23.37 기준이면 -8.85%)
@@ -512,6 +525,15 @@ def vix_open_chg(shadow_day=None):
             if pcs is None:
                 return None            # 전 거래일 종가를 모르면 변화율도 모른다 — 다음 실행에서 재시도
         pc = float(pcs.iloc[-1])
+        if vix_stale(today_, op, pc):
+            op = first_fresh_open(rth["Open"], pc) if rth is not None else None
+        if shadow_day is not None and vix_stale(today_, shadow_day.get("vix_open", 0), pc):
+            shadow_day.pop("vix_open")                 # 일봉 시가만 전일 종가 그대로인 경우도 같이 바로잡는다
+            if op is not None:
+                shadow_day["vix_open"] = op
+        if op is None:
+            print("  VIX 시가가 전일 종가 그대로 — 값이 바뀔 때까지 대기")
+            return None
         VIX_OPEN_LAST = op
         return round((op / pc - 1) * 100, 2)
     except Exception as e:

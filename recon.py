@@ -381,6 +381,29 @@ def _fill_closes(s, tk, need):
     return pd.concat([s, pd.Series(add)]).sort_index() if add else s
 
 
+def fix_stale_vopen(vopen, vclose, days):
+    """시가가 전일 종가 그대로 찍힌 날은 5분봉에서 처음 달라진 시가로 바꾼다. 못 바꾼 날들을 돌려준다."""
+    stale = [d for d in sorted(days) if d in vopen and A.prev_session(d) in vclose
+             and A.vix_stale(d, vopen[d], vclose[A.prev_session(d)])]
+    if not stale:
+        return set()
+    try:
+        v5 = yf.Ticker("^VIX").history(period="60d", interval="5m")["Open"].dropna()
+        v5.index = v5.index.tz_convert("America/New_York")
+    except Exception as e:
+        print(f"  VIX 5분봉 조회 실패: {type(e).__name__}: {e}")
+        return set(stale)
+    bad = set()
+    for d in stale:
+        op = A.first_fresh_open(v5[(v5.index.date == d) & (v5.index.time >= dt.time(9, 30))
+                                   & (v5.index.time < dt.time(9, 45))], vclose[A.prev_session(d)])
+        if op is None:
+            bad.add(d)
+        else:
+            vopen[d] = op
+    return bad
+
+
 def load_market():
     px = yf.download("QQQ", period="60d", interval="5m", auto_adjust=False, progress=False, prepost=False)
     if isinstance(px.columns, pd.MultiIndex):
@@ -399,6 +422,7 @@ def load_market():
         c = A.cboe_close("^VIX").get(p)
         if c is not None:
             vclose[p] = c
+    vbad = fix_stale_vopen(vopen, vclose, {x.date() for x in px.index})
     try:
         vxn = _norm(yf.Ticker("^VXN").history(period="6mo")[["Open"]].dropna())
         ivm = {k.date(): float(r) / 100 for k, r in vxn["Open"].items()}
@@ -437,7 +461,7 @@ def load_market():
                 pm_pos[d] = round((float(rt["Open"].iloc[0]) - pml) / (pmh - pml), 3)
     except Exception as e:
         print(f"L2(프리마켓) 조회 실패: {type(e).__name__}: {e}")
-    return dict(px=px, closes=closes, vopen=vopen, vclose=vclose, ivm=ivm, vix_pct=vix_pct, pm_pos=pm_pos)
+    return dict(px=px, closes=closes, vopen=vopen, vclose=vclose, ivm=ivm, vix_pct=vix_pct, pm_pos=pm_pos, vbad=vbad)
 
 
 # ───────────────────────── 본체 ─────────────────────────
@@ -451,8 +475,8 @@ def main(market=None, now=None):
     prevc = {dl[i]: closes[dl[i - 1]] for i in range(1, len(dl))}
     vk = sorted(vclose)
     vchg = {vk[i]: (vopen[vk[i]] / vclose[vk[i - 1]] - 1) * 100 for i in range(1, len(vk)) if vk[i] in vopen}
-    for d in [d for d in vchg if A.rules2(d) and A.prev_session(d) not in vclose]:
-        del vchg[d]                                           # 전 거래일 종가를 모르면 변화율도 모른다
+    for d in [d for d in vchg if A.rules2(d) and A.prev_session(d) not in vclose or d in (m.get("vbad") or ())]:
+        del vchg[d]                                           # 전 거래일 종가나 실제 시가를 모르면 변화율도 모른다
 
     floor = min(GAP_FLOOR, MOM_FLOOR, L3_FLOOR)
     days = sorted({x.date() for x in px.index if x.date() >= floor})
