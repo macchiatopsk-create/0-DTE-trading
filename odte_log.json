@@ -1980,12 +1980,12 @@
   "2026-12-24": {
    "status": "NO TRADE · VIX게이트 (백분위 11% < 50)",
    "score": 3,
-   "rsi": 92.7,
+   "rsi": 86.2,
    "direction": 1,
    "gap": 0.27,
-   "px": 683.2,
-   "vwap": 681.44,
-   "at": "10:15",
+   "px": 682.13,
+   "vwap": 681.43,
+   "at": "10:20",
    "vix_pct": 11.2,
    "vix_state": "DEAD",
    "pm_pos": 0.417
@@ -2013,12 +2013,12 @@
   "sgn": 1,
   "prev_close": 677.23,
   "open": 679.04,
-  "entry": 683.2,
+  "entry": 682.13,
   "target": 677.23,
-  "room": 0.873,
-  "cover": -2.3,
+  "room": 0.718,
+  "cover": -1.71,
   "r50": 678.79,
-  "cur": 683.2,
+  "cur": 682.13,
   "filled": false,
   "trail": null,
   "tfs": {
@@ -2039,18 +2039,18 @@
     "ok": false,
     "over": false,
     "room": 0.653,
-    "vw_entry": 681.07,
-    "vw_room": 0.564
+    "vw_entry": 680.6,
+    "vw_room": 0.495
    },
    "1h": {
-    "cover": -2.3,
-    "entry": 683.2,
+    "cover": -1.71,
+    "entry": 682.13,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.873,
-    "vw_entry": 681.44,
-    "vw_room": 0.618
+    "room": 0.718,
+    "vw_entry": 681.43,
+    "vw_room": 0.616
    }
   },
   "band_px": 680.68,
@@ -14590,7 +14590,7 @@
   "v": 0.2028,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-24T10:15:16-05:00",
+ "last_poll": "2026-12-24T10:20:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [
@@ -15832,7 +15832,7 @@
   },
   "live": {
    "d": "2026-12-24",
-   "at": "10:15",
+   "at": "10:20",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
