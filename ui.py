@@ -475,6 +475,26 @@ def l3_tab(log, A, st, now):
 
 
 # ───────────────────────── 탭: 매크로 ─────────────────────────
+def gamma_card():
+    """감마 추정 기록(gex.json) — 보기만 하고 매매 판정에는 쓰지 않는다. 파일이 없거나 깨지면 빈 문자열."""
+    try:
+        import gex
+        d, rec = sorted(gex.load()["days"].items())[-1]
+        sl = rec.get("open") or rec["pre"]
+        rows = ""
+        for tk, x in sl.items():
+            a = x["all"]
+            fl = f'{a["flip"]:.0f}' if a.get("flip") else "없음"
+            rows += (f'<div class="jrow"><span class="jd">{E(tk)}</span><span class="jm">풋월 {a["put_wall"] or 0:.0f} · '
+                     f'플립 {fl} · 콜월 {a["call_wall"] or 0:.0f} · 당시 {x["S"]:.1f}</span>'
+                     f'<b>{"양감마" if a["sign"] > 0 else "음감마"}</b></div>')
+        at = next(iter(sl.values()))["at"]
+        return (f'<div class="card"><div class="ch"><span>감마 추정 · {d[5:].replace("-", "/")} {E(at)}</span></div>{rows}'
+                '<div class="mut sm">야후 미결제약정으로 계산한 추정치 · 기록만 하고 매매 판정에는 쓰지 않음</div></div>')
+    except Exception:
+        return ""
+
+
 def macro_tab(log):
     mm = log.get("macro")
     if not mm:
@@ -907,7 +927,7 @@ def render(log, st, A):
     done_today = next((t for t in reversed(tr.get("trades", [])) if t.get("date") == today), None)
     orb, head_html, strip_html = today_brief(log, A, now)
     tabs = [("갭필", gap_tab(log, A, now)), ("모멘텀", mom_tab(log, A, now)),
-            ("3층", l3_tab(log, A, st, now)), ("매크로", macro_tab(log))]
+            ("3층", l3_tab(log, A, st, now)), ("매크로", gamma_card() + macro_tab(log))]
     tb = "".join(f'<button type="button" class="tab" role="tab" id="tab{i}" aria-selected="{"true" if i == 0 else "false"}"'
                  f' tabindex="{0 if i == 0 else -1}">{n}</button>' for i, (n, _) in enumerate(tabs))
     pn = "".join(f'<section class="pane" role="tabpanel" aria-labelledby="tab{i}">{h}</section>' for i, (_, h) in enumerate(tabs))
