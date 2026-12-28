@@ -1992,8 +1992,8 @@
   },
   "2026-12-28": {
    "status": "WAIT_OPEN",
-   "bars": 1,
-   "at": "09:30"
+   "bars": 2,
+   "at": "09:35"
   }
  },
  "vix": {
@@ -2003,67 +2003,67 @@
   "asof": "2026-12-24"
  },
  "pm": {
-  "pos": 0.382,
+  "pos": 0.406,
   "pm_hi": 680.84,
   "pm_lo": 672.76,
   "ok": false
  },
  "gap": {
   "date": "2026-12-28",
-  "orh": 675.83,
-  "orl": 675.83,
+  "orh": 676.44,
+  "orl": 674.38,
   "state": "WAIT",
-  "gap": -0.725,
+  "gap": -0.695,
   "dir": "롱",
   "sgn": -1,
   "prev_close": 680.77,
-  "open": 675.83,
-  "entry": 675.83,
+  "open": 676.04,
+  "entry": 674.98,
   "target": 680.77,
-  "room": 0.731,
-  "cover": 0.0,
-  "r50": 675.83,
-  "cur": 675.83,
+  "room": 0.858,
+  "cover": -0.22,
+  "r50": 676.24,
+  "cur": 674.98,
   "filled": false,
   "trail": null,
   "tfs": {
    "5m": {
-    "cover": 0.0,
-    "entry": 675.83,
-    "ready": false,
+    "cover": -0.22,
+    "entry": 674.98,
+    "ready": true,
     "ok": false,
     "over": false,
-    "room": 0.731,
-    "vw_entry": 675.83,
-    "vw_room": 0.731
+    "room": 0.858,
+    "vw_entry": 675.51,
+    "vw_room": 0.779
    },
    "15m": {
-    "cover": 0.0,
-    "entry": 675.83,
+    "cover": -0.22,
+    "entry": 674.98,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.731,
-    "vw_entry": 675.83,
-    "vw_room": 0.731
+    "room": 0.858,
+    "vw_entry": 675.51,
+    "vw_room": 0.779
    },
    "1h": {
-    "cover": 0.0,
-    "entry": 675.83,
+    "cover": -0.22,
+    "entry": 674.98,
     "ready": false,
     "ok": false,
     "over": false,
-    "room": 0.731,
-    "vw_entry": 675.83,
-    "vw_room": 0.731
+    "room": 0.858,
+    "vw_entry": 675.51,
+    "vw_room": 0.779
    }
   },
   "band_px": null,
   "band_t": null,
   "band_room": null,
-  "mfe": 0.0,
-  "mfe_t": null,
-  "mfe_px": null
+  "mfe": 0.059,
+  "mfe_t": "09:30",
+  "mfe_px": 676.44
  },
  "macro": {
   "date": "2026-12-28",
@@ -14596,7 +14596,7 @@
   "v": 0.2028,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-28T09:30:16-05:00",
+ "last_poll": "2026-12-28T09:35:15-05:00",
  "gap_v2": {
   "open": null,
   "trades": [
@@ -15838,17 +15838,17 @@
   },
   "live": {
    "d": "2026-12-28",
-   "at": "09:30",
+   "at": "09:35",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
      "ok": false,
      "wait": true,
      "why": "09:45 판정 대기",
-     "gap": -0.736,
-     "cover": 0.0,
-     "rv": 1.013,
-     "entry": 675.83,
+     "gap": -0.705,
+     "cover": -0.22,
+     "rv": 1.185,
+     "entry": 674.98,
      "target": 680.84,
      "side": "call"
     }
