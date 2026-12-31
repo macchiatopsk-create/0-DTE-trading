@@ -2031,8 +2031,8 @@
   },
   "2026-12-31": {
    "status": "WAIT_OPEN",
-   "bars": 1,
-   "at": "09:30"
+   "bars": 2,
+   "at": "09:35"
   }
  },
  "vix": {
@@ -2042,67 +2042,16 @@
   "asof": "2026-12-30"
  },
  "pm": {
-  "pos": 0.628,
+  "pos": 0.738,
   "pm_hi": 669.63,
   "pm_lo": 664.74,
   "ok": true
  },
  "gap": {
-  "date": "2026-12-31",
-  "orh": 668.02,
-  "orl": 668.02,
-  "state": "WAIT",
-  "gap": -0.229,
-  "dir": "롱",
-  "sgn": -1,
+  "state": "NO_GAP",
+  "gap": -0.179,
   "prev_close": 669.55,
-  "open": 668.02,
-  "entry": 668.02,
-  "target": 669.55,
-  "room": 0.23,
-  "cover": 0.0,
-  "r50": 668.02,
-  "cur": 668.02,
-  "filled": false,
-  "trail": null,
-  "tfs": {
-   "5m": {
-    "cover": 0.0,
-    "entry": 668.02,
-    "ready": false,
-    "ok": false,
-    "over": false,
-    "room": 0.23,
-    "vw_entry": 668.02,
-    "vw_room": 0.229
-   },
-   "15m": {
-    "cover": 0.0,
-    "entry": 668.02,
-    "ready": false,
-    "ok": false,
-    "over": false,
-    "room": 0.23,
-    "vw_entry": 668.02,
-    "vw_room": 0.229
-   },
-   "1h": {
-    "cover": 0.0,
-    "entry": 668.02,
-    "ready": false,
-    "ok": false,
-    "over": false,
-    "room": 0.23,
-    "vw_entry": 668.02,
-    "vw_room": 0.229
-   }
-  },
-  "band_px": null,
-  "band_t": null,
-  "band_room": null,
-  "mfe": 0.0,
-  "mfe_t": null,
-  "mfe_px": null
+  "open": 668.35
  },
  "macro": {
   "date": "2026-12-31",
@@ -11286,8 +11235,8 @@
  "mom_sig": {
   "d": "2026-12-31",
   "vchg": 4.76,
-  "state": "WAIT",
-  "why": "09:45 대기"
+  "state": "OFF",
+  "why": ""
  },
  "comb": {
   "books": {
@@ -14694,7 +14643,7 @@
   "v": 0.2116,
   "src": "VXN(1분 첫 봉)"
  },
- "last_poll": "2026-12-31T09:30:16-05:00",
+ "last_poll": "2026-12-31T09:35:16-05:00",
  "gap_v2": {
   "open": null,
   "trades": [
@@ -15981,14 +15930,14 @@
   },
   "live": {
    "d": "2026-12-31",
-   "at": "09:30",
+   "at": "09:35",
    "checks": {
     "QQQ": {
      "tk": "QQQ",
      "ok": false,
      "wait": false,
-     "why": "갭 -0.24% — 0.6% 미만",
-     "gap": -0.241,
+     "why": "갭 -0.19% — 0.6~1.5% 밖",
+     "gap": -0.191,
      "cover": null,
      "rv": null
     }
